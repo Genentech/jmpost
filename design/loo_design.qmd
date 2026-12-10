@@ -228,3 +228,220 @@ $1.8\times10^{-12}$. The conditional Metropolis acceptance rate was at least
 relative MSE of $2.4\times10^{-5}$. The full fit had no divergent transitions or
 maximum-treedepth hits. This supports agreement of the two marginalisation
 methods for this example; exact leave-one-patient-out refits have not been run.
+
+## GSF longitudinal model: Laplace prototype
+
+[loo_gsf_prototype.R](loo_gsf_prototype.R) extends the exploration to
+`LongitudinalGSF()` without longitudinal covariates, combined with a Weibull-PH
+survival model containing `cov_cat` and `cov_cont`, and a `linkDSLD()` association.
+There are 100 simulated patients in two arms and one study. Time is in years,
+with tumour assessments scheduled between baseline and year 3, and survival
+follow-up to year 4. The simulation uses additive Gaussian measurement
+error with SD 5 and nonzero variation in all four patient-specific parameters. The
+fitted model uses the same additive error. This also avoids the current scalar
+`ifelse()` in the simulator’s proportional-error branch, which recycles the
+first generated measurement SD. Only measurements marked `observed`
+by the simulation are included, removing assessments after death or censoring.
+
+Run from the repository root:
+
+```{r prototype-gsf-run, eval=FALSE}
+source("design/loo_gsf_prototype.R")
+```
+
+This script fits four chains, each with 1,000 warm-up and 1,000 retained draws,
+and selects 100 evenly spaced draws per chain for the Laplace calculation.
+`gsf_draw_ids` can select more draws, including all 4,000. To rerun only the
+approximation in the same session, set `gsf_reuse_fit <- TRUE`. The population
+priors are explicit in the script; they regularise the four-parameter tumour
+trajectories, particularly for patients with little follow-up.
+
+For each population draw and patient, the script integrates over the four
+independent standard-normal variables in the non-centred Stan parameterisation:
+log-baseline, log-shrinkage, log-growth and logit-fraction deviations. The
+normalised prior is included directly in these coordinates. Adding a separate
+lognormal or logit Jacobian here would change the integral incorrectly.
+The four-dimensional approximation is
+
+$$
+\log m_i(\theta^{(s)}) \approx \log q_i(\hat z_i) +
+2\log(2\pi) - \tfrac12\log\lvert H_i\rvert.
+$$
+
+The implementation uses two optimisation starts, checks mode stationarity,
+requires a positive-definite numerical Hessian, and retains modes and Hessians
+for inspection. It reconstructs the original conditional log likelihood to
+check the R/Stan contract, including GSF's bounded logit transform, finite-value
+caps, residual standard deviations, event terms and survival
+quadrature. Population draws and their chain identities supply the integrated
+log-likelihood matrix and its relative-efficiency correction to `loo()`.
+
+The random-slope result does not guarantee accuracy for this nonlinear,
+four-dimensional integral. The script therefore also checks a small set of
+patients spanning different assessment counts and event/censoring statuses,
+using two population draws per chain. Adaptive Gauss-Hermite rules with 1, 3, 5,
+7, 9, 13 and 17 nodes per dimension test both the Laplace approximation and
+quadrature convergence. The one-node rule is checked to reproduce Laplace.
+The higher-order rules follow the construction in
+[Riha et al., Section 2.3.3](https://arxiv.org/html/2609.05713v1#S2.SS3.SSS3).
+These checks assess selected marginal likelihoods; they do not constitute an
+exact LOOIC comparison or patient-out refits. Set `gsf_run_checks <- FALSE` to
+skip them after initial validation.
+
+Laplace optimisation/Hessian work and the additional quadrature checks have
+separate elapsed-time counters, excluding Stan compilation and sampling.
+
+### GSF prototype results
+
+For simulation seed 6129 and Stan seed 6130, the observed data contain 597
+longitudinal measurements and 76 deaths among 100 patients. The residual SD
+posterior mean is 4.86, compared with the simulated value of 5. Across all model
+parameters, maximum Rhat is 1.024 and minimum bulk ESS is 183; there are no
+divergences or maximum-treedepth hits. The remaining slow mixing is a limitation
+of this exploratory fit, rather than evidence of a fully converged CV analysis.
+
+Combining the four batches **before** calculating PSIS, using the same 400
+population draws for the integrated and conditional calculations, gives:
+
+| Calculation | LOOIC | LOOIC SE | Patients above the Pareto-$k$ threshold |
+|:--|--:|--:|--:|
+| Laplace-integrated PSIS | 4483.8 | 179.8 | 2 |
+| Original conditional PSIS | 4043.2 | 166.7 | 90 |
+
+The sample-size threshold is approximately 0.616. The two remaining flagged
+patients are Stan subject indices 30 and 56, with $k=0.754$ and $k=0.831$.
+The reported LOOIC remains provisional: integration greatly improves PSIS, but
+it does not remove all importance-sampling problems. These are calculations
+for the same fitted model, not a comparison of two candidate models, and the
+conditional estimate is unreliable.
+
+The quadrature comparison covers eight patients and eight population draws,
+for 64 marginal likelihood integrals. Laplace minus 17-node quadrature has mean
+error -0.0219, RMS error 0.0307, and maximum absolute error 0.0832 log-density
+units. The maximum 13-to-17-node change is only 0.000146. Thus quadrature is
+stable enough to resolve the Laplace approximation error here. Laplace is close
+on these cells, but substantially less exact than in the random-slope example.
+A subset comparison cannot establish the error in the complete LOOIC; no
+higher-order full LOOIC or patient-out refits were computed.
+
+All 40,000 reconstructed conditional likelihoods match Stan within
+$1.7\times10^{-8}$. The maximum mode gradient is 0.000307, all Hessians are
+positive definite, and the two starting points agree in negative log density
+within $3.4\times10^{-8}$.
+
+Timing counters are retained in the script. One validation batch of 100
+population draws across all 100 patients took 242 seconds in Laplace
+optimisation/Hessian work; its additional 16 checked quadrature integrals took
+1.7 seconds. Across all four validation batches the accumulated elapsed sections
+sum to 944 seconds for Laplace and 5.9 seconds for the 64 quadrature checks.
+These sums span concurrently run R processes and are not wall-clock totals for
+a single run. The script itself uses serial loops for readability.
+
+## Numerical integration as an alternative to Laplace
+
+With at most four patient-specific random effects in the current longitudinal
+models, adaptive Gauss-Hermite quadrature is a practical alternative worth
+exploring. It reuses the conditional mode and Hessian already calculated for
+Laplace, then evaluates additional points around that mode. Laplace is the
+one-node special case. For a tensor-product rule with $k$ nodes per dimension
+and $d$ random effects, the number of integrand evaluations is $k^d$:
+
+| Nodes per dimension | Evaluations per integral with four random effects |
+|--:|--:|
+| 5 | 625 |
+| 9 | 6,561 |
+| 13 | 28,561 |
+| 17 | 83,521 |
+
+Vectorising these evaluations makes the four-dimensional case feasible, as the
+GSF checks demonstrate. A reasonable approach is to start with a modest order
+and increase it until the log integral stabilises, also checking stability of
+the resulting LOOIC. Numerical integration remains approximate: strongly curved
+or multimodal conditional distributions can require more care, and convergence
+of a locally adapted rule does not establish that every mode was found.
+
+### Overall GSF calculation times
+
+The recorded timings distinguish the complete Laplace calculation from the
+quadrature **subset check**:
+
+| Calculation | Coverage | Accumulated elapsed time across validation batches |
+|:--|:--|--:|
+| Laplace optimisation and Hessians | All 40,000 patient/draw pairs | 943.7 s (15.7 min) |
+| Additional quadrature, all tested orders through 17 | 64 selected patient/draw pairs | 5.94 s |
+| Combined measured numerical work | Full Laplace plus the subset check | 949.6 s (15.8 min) |
+
+These are sums of elapsed sections across concurrent worker processes, not a
+measured end-to-end wall time. The largest successful batch, covering 10,000
+Laplace integrals and its subset checks, took 246.9 seconds overall, including
+PSIS post-processing. Stan compilation and sampling are separate; the recorded
+fit took 156.4 seconds. Development retries are excluded from these timings.
+The standalone script runs serially and records its own elapsed times.
+
+On a per-integral basis, Laplace averaged about 0.024 seconds and the additional
+quadrature sequence about 0.093 seconds on the checked cells. Thus, running
+that entire convergence-checking sequence everywhere would add roughly four
+times the Laplace work. A crude extrapolation to all 40,000 integrals is about
+62 minutes of additional accumulated elapsed work, or about 78 minutes including
+Laplace. **This full-quadrature extrapolation has not been benchmarked**: checked
+patients may not represent average cost, concurrency affects elapsed timings,
+and one adequately accurate quadrature order would cost less than evaluating
+all orders. Quadrature appears feasible, but the subset's 5.94 seconds should
+not be interpreted as the cost of a complete quadrature-based LOOIC.
+
+## Addressing patients with high Pareto-$k$
+
+High Pareto-$k$ indicates that full-data posterior draws do not adequately
+represent the posterior after removing a patient. It can identify an influential
+patient without implying that their data are incorrect. More accurate numerical
+integration addresses marginalisation error; it does not by itself resolve
+importance-sampling error. See the
+[`loo` diagnostic guidance](https://mc-stan.org/loo/reference/pareto-k-diagnostic.html).
+
+For this example, the preferred next step would be to improve the fit's sampling
+diagnostics, then use direct leave-one-patient-out refits for any remaining
+flagged patients. For patients 30 and 56, this means:
+
+1. Refit the same joint model after removing **all** longitudinal and survival
+   observations for one patient, preserving the population priors and covariate
+   definitions.
+2. At each population-parameter draw from that refit, integrate the held-out
+   patient's joint longitudinal/survival likelihood over their random effects
+   using the population distribution. The patient's observed data enter this
+   predictive calculation, not the refit.
+3. Calculate the patient's predictive contribution as the log of the average
+   integrated likelihood, implemented with `log_mean_exp()` over log integrals.
+   Averaging the log integrals would estimate a different quantity.
+4. Repeat for the other flagged patient, replace the two affected pointwise
+   PSIS elpd contributions, and recompute total elpd, LOOIC and their standard
+   errors. Retain the integrated PSIS estimates for the other 98 patients.
+
+This requires two additional fits rather than 100 and provides a direct check
+of the problematic approximations. Refitting removes the need for importance
+sampling for those patients, although posterior sampling and numerical
+integration still introduce numerical uncertainty. These refits have not yet
+been performed.
+
+Other options are:
+
+- **More posterior draws and better mixing.** The prototype retained only 400
+  population draws for integration and has maximum parameter Rhat 1.024. Better
+  sampling would improve precision and assessment of the tail diagnostics,
+  but additional draws do not guarantee that unstable importance weights become
+  reliable. Both current flagged values also exceed 0.7.
+- **Importance-weighted moment matching.** Adapt the posterior draws towards
+  each patient-out posterior and recompute importance weights. This can reduce
+  Pareto-$k$ without a refit, but the integrated-likelihood workflow would need
+  additional density-evaluation support; it is not an existing switch in this
+  prototype. See
+  [`loo_moment_match()`](https://mc-stan.org/loo/reference/loo_moment_match.html)
+  and [Riha et al.](https://arxiv.org/html/2609.05713v1#S2.SS3).
+- **Patient-level K-fold cross-validation.** If many patients remain problematic,
+  fit models excluding whole groups of patients and evaluate their marginal
+  predictive densities. This avoids PSIS for the held-out patients, but evaluates
+  prediction from smaller training sets than leave-one-patient-out CV.
+
+Inspecting the flagged patients' data and posterior predictive behaviour can
+also help explain their influence and reveal model limitations. A diagnostic
+flag alone is not a reason to remove a patient or change the model merely to
+obtain smaller Pareto-$k$ values.
