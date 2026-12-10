@@ -445,3 +445,51 @@ Inspecting the flagged patients' data and posterior predictive behaviour can
 also help explain their influence and reveal model limitations. A diagnostic
 flag alone is not a reason to remove a patient or change the model merely to
 obtain smaller Pareto-$k$ values.
+
+## Potential acceleration with compiled Stan and Rcpp
+
+A promising implementation would reuse the package's Stan likelihood fragments
+for patient-level evaluations and move repeated optimisation and quadrature
+work into C++. This would also reduce the risk of a separately maintained R
+likelihood diverging from the fitted model.
+
+| Layer | Responsibility |
+|:--|:--|
+| R | Prepare data and posterior draws; inspect diagnostics; calculate PSIS LOOIC |
+| Compiled Stan code | Evaluate one patient's joint likelihood and normalised random-effect prior, conditional on a population draw |
+| C++/Rcpp | Optimise the conditional density, calculate curvature, evaluate quadrature nodes and accumulate log integrals |
+
+[BridgeStan](https://roualdes.us/bridgestan/latest/languages/c-api.html) provides
+compiled log-density and derivative evaluations through a C API that could be
+called from C++. Gradients use automatic differentiation. Its default Hessian
+implementation uses finite differences of autodiff gradients; nested automatic
+differentiation is available with the `BRIDGESTAN_AD_HESSIAN` compilation option.
+Replacing the prototype's numerical derivatives is a particularly promising
+source of speedup.
+
+Important implementation choices are:
+
+- Evaluate only the relevant patient, with population parameters fixed at the
+  selected posterior draw, rather than repeatedly evaluating the whole cohort.
+- Keep repeated node evaluations inside compiled code. An Rcpp loop that calls
+  back into R for every likelihood evaluation would retain interface overhead.
+- Use density-only evaluations at quadrature nodes; use gradients for finding
+  the mode and obtaining curvature.
+- Reuse compiled code and prepared data. BridgeStan model data are supplied at
+  construction, so changing fixed population draws needs an explicit design:
+  benchmark construction costs or provide a compiled likelihood-function wrapper
+  that accepts those values directly. Avoid assuming that every draw can update
+  an existing model's data without overhead.
+- Preserve density constants (`propto = FALSE`) and the appropriate Jacobian
+  convention. Integration directly over the standard-normal non-centred effects
+  must not acquire an extra lognormal/logit transformation Jacobian. See the
+  [BridgeStan R interface](https://roualdes.us/bridgestan/latest/languages/r.html).
+
+A staged benchmark would first use compiled Stan densities and gradients with
+optimisation controlled from R, validate against the existing likelihood and
+quadrature checks, then profile before moving remaining loops into Rcpp.
+Batching patient/draw calculations and parallelising independent batches could
+follow. The current vectorised R quadrature already performs much of its array
+arithmetic in compiled code, so moving that loop alone does not establish a
+speedup. Meaningful acceleration is plausible, especially for derivative work,
+but no compiled implementation or speedup benchmark has yet been performed.
