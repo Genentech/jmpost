@@ -1,0 +1,99 @@
+# Design for Leave-one-out and Leave-one-group-out information criteria in `jmpost`
+
+## Current status
+
+- We can calculate LOOIC for pure longitudinal and for pure survival models.
+  - See the two first tests in [here](https://github.com/Genentech/jmpost/blob/main/tests/testthat/test-brms_compare.R) for examples
+- For a joint model, LOOIC calculation is "possible".
+  - Here one observation is equal to one patient, with multiple longitudinal data points.
+  - The problem is that the Pareto smoothed importance sampling does not work well here as was shown in [Riha et al (2026)](https://arxiv.org/pdf/2609.05713v1).
+
+## The problem
+
+Here is an example showing the problem:
+
+```{r example-naive-loo}
+set.seed(129)
+sim_data <- SimJointData(
+    design = list(
+        SimGroup(50, "Arm-A", "Study-X"),
+        SimGroup(50, "Arm-B", "Study-X")
+    ),
+    longitudinal = SimLongitudinalRandomSlope(
+        times = c(1, 20, 50, 100, 150, 200, 250, 300),
+        intercept = 30,
+        slope_mu = c(1, 2),
+        slope_sigma = 0.2,
+        sigma = 20,
+        link_dsld = 0.1
+    ),
+    survival = SimSurvivalWeibullPH(
+        lambda = 1 / 300,
+        gamma = 0.97,
+        time_max = 2000,
+        time_step = 1,
+        lambda_cen = 1 / 9000,
+        beta_cat = c(
+            "A" = 0,
+            "B" = -0.1,
+            "C" = 0.5
+        ),
+        beta_cont = 0.3
+    )
+)
+os_data <- sim_data@survival
+long_data <- sim_data@longitudinal
+
+joint_data <- DataJoint(
+    subject = DataSubject(
+        data = os_data,
+        subject = "subject",
+        arm = "arm",
+        study = "study"
+    ),
+    survival = DataSurvival(
+        data = os_data,
+        formula = Surv(time, event) ~ cov_cat + cov_cont
+    ),
+    longitudinal = DataLongitudinal(
+        data = long_data,
+        formula = sld ~ time,
+        threshold = 5
+    )
+)
+simple_model <- JointModel(
+    longitudinal = LongitudinalRandomSlope(),
+    survival = SurvivalWeibullPH(),
+    link = linkDSLD()
+)
+mcmc_results <- sampleStanModel(
+    simple_model,
+    data = joint_data,
+    iter_sampling = 500,
+    iter_warmup = 500,
+    chains = 1,
+    parallel_chains = 1
+)
+stanmod <- cmdstanr::as.CmdStanMCMC(mcmc_results)
+loo_results <- stanmod$loo()
+loo_results
+```
+
+We see that the diagnostics indicate issues here, because more than half of the Pareto k diagnostic values are bad or very bad.
+
+## Available packages
+
+- Package going along with the paper is here: https://github.com/avehtari/loobench
+  - This package provides tools for evaluating the performance of LOO and related methods.
+- The `bridgesampling` package provides tools for estimating the marginal likelihood of Bayesian models, which can be used for model comparison and selection.
+  - `cmdstanr` is supported since September 2025, see [here](https://github.com/quentingronau/bridgesampling/commit/0a4aaa23de62b1c6f27f024e82c090663b2ff2f6)
+- Anna Riha also provides `brms` [examples](https://annariha.github.io/casestudies/approx-logo-cv/#bridgesampling-psis-logo-cv) which use e.g. the `brms::bridge_sampler()` function
+  - She applies bridge sampling in a loop over group levels and draws to approximate the grouped log likelihood values using bridge sampling. We then obtain a matrix with draws in rows and groups in columns, and can provide that to the `loo()` function to calculate the LOOIC.
+  - As an alternative to bridge sampling it is also possible to use a Laplace approximation, which would be faster (but slightly less accurate).
+- The `loo` package currently has an ongoing [pull request](https://github.com/stan-dev/loo/pull/432) that is adding new `cv_*()` functions which return the elpd (expected log predictive density) for cross-validation alongside Monte Carlo standard error (MCSE), bias and predicted root mean square error (RMSE).
+  - Note that this needs as input the matrix of log-likelihood values, similar to what is used for the `loo()` function. So this is not a fully automated procedure at all.
+
+## Prototype for bridge sampling
+
+## Prototype for Laplace approximation
+
