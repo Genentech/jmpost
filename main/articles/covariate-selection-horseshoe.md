@@ -188,7 +188,7 @@ carefully.
 `    show_exceptions ``=`` ``FALSE``,`\
 `    show_messages ``=`` ``FALSE`\
 `)`\
-`#> Warning: 7 of 2000 (0.0%) transitions ended with a divergence.`\
+`#> Warning: 7 of 2000 (0.3%) transitions ended with a divergence.`\
 `#> See https://mc-stan.org/misc/warnings for details.`
 
 ## Inspect Coefficients
@@ -260,7 +260,7 @@ One compact visual summary is a density plot of the shrinkage factors.
 
 \
 [`library`](https://rdrr.io/r/base/library.html)`(`[`bayesplot`](https://mc-stan.org/bayesplot/)`)`\
-`#> This is bayesplot version 1.16.0`\
+`#> This is bayesplot version 1.17.0`\
 `#> - Online documentation and vignettes at mc-stan.org/bayesplot`\
 `#> - bayesplot theme set to bayesplot::theme_default()`\
 `#>    * Does _not_ affect other ggplot2 plots`\

@@ -413,42 +413,42 @@ iterations.
 `#> `\
 `#> Chain 1 Iteration:   1 / 1000 [  0%]  (Warmup)`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 571, column 4 to column 100)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 572, column 4 to column 97)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 572, column 4 to column 97)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 572, column 4 to column 97)`\
+`#> Chain 1 Exception: gamma_lpdf: Random variable is 0, but must be positive finite! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 572, column 4 to column 97)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
 `#> Chain 1 Informational Message: The current Metropolis proposal is about to be rejected because of the following issue:`\
-`#> Chain 1 Exception: normal_lpdf: Scale parameter[1] is 0, but must be positive! (in '/tmp/RtmpBPXm1o/file16f5637a29d1/model_d6844b8d3dee956c3473194e9aacc122.stan', line 553, column 4 to line 556, column 6)`\
+`#> Chain 1 Exception: normal_lpdf: Scale parameter[1] is 0, but must be positive! (in '/tmp/RtmpZ7YwxC/file173321884bd4/model_d6844b8d3dee956c3473194e9aacc122.stan', line 553, column 4 to line 556, column 6)`\
 `#> Chain 1 If this warning occurs sporadically, such as for highly constrained variable types like covariance matrices, then the sampler is fine,`\
 `#> Chain 1 but if this warning occurs often then your model may be either severely ill-conditioned or misspecified.`\
 `#> Chain 1`\
@@ -463,7 +463,7 @@ iterations.
 `#> Chain 1 Iteration: 800 / 1000 [ 80%]  (Sampling) `\
 `#> Chain 1 Iteration: 900 / 1000 [ 90%]  (Sampling) `\
 `#> Chain 1 Iteration: 1000 / 1000 [100%]  (Sampling) `\
-`#> Chain 1 finished in 17.0 seconds.`
+`#> Chain 1 finished in 8.9 seconds.`
 
 ### Convergence checks
 
@@ -483,25 +483,21 @@ of class `CmdStanMCMC`.
 `    ``"beta_os_cov"`\
 `)`\
 `cmdstanr``::`[`as.CmdStanMCMC`](https://mc-stan.org/cmdstanr/reference/cmdstan_coercion.html)`(``mcmc_results``)``$``summary``(``vars``)`\
-`#> Warning: The ESS has been capped to avoid unstable estimates.`\
-`#> Warning: The ESS has been capped to avoid unstable estimates.`\
-`#> Warning: The ESS has been capped to avoid unstable estimates.`\
-`#> Warning: The ESS has been capped to avoid unstable estimates.`\
 `#> # A tibble: 12 × 10`\
 `#>    variable        mean   median      sd     mad       q5     q95  rhat ess_bulk`\
 `#>    <chr>          <dbl>    <dbl>   <dbl>   <dbl>    <dbl>   <dbl> <dbl>    <dbl>`\
-`#>  1 lm_rs_inte… 27.5      2.76e+1 1.12    1.05    25.6     29.3    1.01      278.`\
-`#>  2 lm_rs_slop…  1.02     1.02e+0 0.0305  0.0314   0.968    1.07   0.999    1348.`\
-`#>  3 lm_rs_slop…  1.97     1.97e+0 0.0313  0.0316   1.92     2.02   1.000    1112.`\
-`#>  4 lm_rs_slop…  0.209    2.08e-1 0.0235  0.0235   0.174    0.247  1.00     1349.`\
-`#>  5 lm_rs_slop…  0.214    2.12e-1 0.0244  0.0250   0.177    0.257  1.01     1349.`\
-`#>  6 lm_rs_sigma 19.4      1.94e+1 0.585   0.617   18.5     20.4    0.998    1163.`\
-`#>  7 link_dsld   -0.0248  -3.21e-2 0.202   0.210   -0.363    0.308  0.999     780.`\
-`#>  8 sm_weibull…  0.01000  8.73e-3 0.00581 0.00496  0.00319  0.0205 0.998     499.`\
-`#>  9 sm_weibull…  0.882    8.79e-1 0.0745  0.0736   0.766    1.01   0.998     663.`\
-`#> 10 beta_os_co… -0.00468  7.53e-4 0.224   0.222   -0.394    0.359  0.998    1349.`\
-`#> 11 beta_os_co…  0.331    3.30e-1 0.251   0.260   -0.0868   0.752  1.01      824.`\
-`#> 12 beta_os_co…  0.355    3.54e-1 0.111   0.109    0.165    0.533  0.998    1349.`\
+`#>  1 lm_rs_inte… 27.6     27.6     1.13    1.12    25.6     29.4    1.00      261.`\
+`#>  2 lm_rs_slop…  1.02     1.02    0.0306  0.0305   0.968    1.07   1.01      839.`\
+`#>  3 lm_rs_slop…  1.97     1.97    0.0300  0.0283   1.92     2.02   1.01      613.`\
+`#>  4 lm_rs_slop…  0.207    0.204   0.0225  0.0219   0.173    0.245  1.00      759.`\
+`#>  5 lm_rs_slop…  0.215    0.212   0.0223  0.0232   0.180    0.255  1.01      632.`\
+`#>  6 lm_rs_sigma 19.4     19.4     0.502   0.519   18.6     20.2    0.999     609.`\
+`#>  7 link_dsld   -0.0283  -0.0206  0.181   0.174   -0.335    0.253  0.998     370.`\
+`#>  8 sm_weibull…  0.00962  0.00874 0.00483 0.00412  0.00368  0.0188 1.01      201.`\
+`#>  9 sm_weibull…  0.881    0.874   0.0667  0.0704   0.778    0.991  1.01      241.`\
+`#> 10 beta_os_co… -0.00954 -0.0174  0.257   0.250   -0.423    0.417  0.999     849.`\
+`#> 11 beta_os_co…  0.316    0.326   0.290   0.299   -0.153    0.763  1.01      725.`\
+`#> 12 beta_os_co…  0.356    0.356   0.102   0.106    0.192    0.526  1.000     505.`\
 `#> # ℹ 1 more variable: ess_tail <dbl>`
 
 We can already see here from the `rhat` statistic whether the MCMC
@@ -535,8 +531,8 @@ affect the posterior. Pass the fitted model through
 `#> Likelihood selection: all data`\
 `#> `\
 `#>              variable prior likelihood                           diagnosis`\
-`#>  sm_weibull_ph_lambda 0.163      0.555 potential prior-likelihood conflict`\
-`#>             link_dsld 0.075      0.253 potential prior-likelihood conflict`
+`#>  sm_weibull_ph_lambda 0.067      0.343 potential prior-likelihood conflict`\
+`#>             link_dsld 0.048      0.178                                   -`
 
 New fits automatically save `lprior`, the joint log prior including
 hierarchical random-effect distributions and transformed-prior
@@ -573,7 +569,7 @@ at some simple trace plots:
 `vars_draws`` ``<-`` ``cmdstanr``::`[`as.CmdStanMCMC`](https://mc-stan.org/cmdstanr/reference/cmdstan_coercion.html)`(``mcmc_results``)``$``draws``(``vars``)`\
 \
 [`library`](https://rdrr.io/r/base/library.html)`(`[`bayesplot`](https://mc-stan.org/bayesplot/)`)`\
-`#> This is bayesplot version 1.16.0`\
+`#> This is bayesplot version 1.17.0`\
 `#> - Online documentation and vignettes at mc-stan.org/bayesplot`\
 `#> - bayesplot theme set to bayesplot::theme_default()`\
 `#>    * Does _not_ affect other ggplot2 plots`\
@@ -599,20 +595,20 @@ that we are interested in. For illustration, we will plot here the first
 `)`\
 [`as.data.frame`](https://rdrr.io/r/base/as.data.frame.html)`(``long_quantities``)`` ``|>`` `[`head`](https://rdrr.io/r/utils/head.html)`(``)`\
 `#>         group time   values`\
-`#> 1 subject_001    0 26.85577`\
-`#> 2 subject_001    0 28.47609`\
-`#> 3 subject_001    0 28.51924`\
-`#> 4 subject_001    0 27.78944`\
-`#> 5 subject_001    0 27.86513`\
-`#> 6 subject_001    0 25.97977`\
+`#> 1 subject_001    0 28.41650`\
+`#> 2 subject_001    0 27.85020`\
+`#> 3 subject_001    0 25.08950`\
+`#> 4 subject_001    0 27.95973`\
+`#> 5 subject_001    0 27.41704`\
+`#> 6 subject_001    0 27.31466`\
 [`summary`](https://rdrr.io/r/base/summary.html)`(``long_quantities``)`` ``|>`` `[`head`](https://rdrr.io/r/utils/head.html)`(``)`\
-`#>         group time   median    lower   upper`\
-`#> 1 subject_001    0 27.55234 25.13772 29.5798`\
-`#> 2 subject_002    0 27.55234 25.13772 29.5798`\
-`#> 3 subject_003    0 27.55234 25.13772 29.5798`\
-`#> 4 subject_004    0 27.55234 25.13772 29.5798`\
-`#> 5 subject_005    0 27.55234 25.13772 29.5798`\
-`#> 6 subject_006    0 27.55234 25.13772 29.5798`\
+`#>         group time   median    lower    upper`\
+`#> 1 subject_001    0 27.63147 25.21262 29.80552`\
+`#> 2 subject_002    0 27.63147 25.21262 29.80552`\
+`#> 3 subject_003    0 27.63147 25.21262 29.80552`\
+`#> 4 subject_004    0 27.63147 25.21262 29.80552`\
+`#> 5 subject_005    0 27.63147 25.21262 29.80552`\
+`#> 6 subject_006    0 27.63147 25.21262 29.80552`\
 [`autoplot`](https://genentech.github.io/jmpost/reference/autoplot.md)`(``long_quantities``)`
 
 ![](quickstart_files/figure-html/unnamed-chunk-2-1.png)
@@ -720,7 +716,7 @@ measure) from our `SurvivalQuantities` object.
 `)`\
 [`brierScore`](https://genentech.github.io/jmpost/reference/brierScore.md)`(``sq``)`\
 `#>          1         50        100        400        800 `\
-`#> 0.01948867 0.17217803 0.23768563 0.14856694 0.06105830`
+`#> 0.01951501 0.17204078 0.23763405 0.14880674 0.06108961`
 
 ### Initial Values
 
@@ -855,7 +851,7 @@ workflow is otherwise unchanged.
 `#> Chain 1            init_buffer = 15 `\
 `#> Chain 1            adapt_window = 75 `\
 `#> Chain 1            term_buffer = 10 `\
-`#> Chain 1 finished in 0.4 seconds.`\
+`#> Chain 1 finished in 0.3 seconds.`\
 \
 `cmdstanr``::`[`as.CmdStanMCMC`](https://mc-stan.org/cmdstanr/reference/cmdstan_coercion.html)`(``covariate_results``)``$``summary``(`\
 `    `[`c`](https://rdrr.io/r/base/c.html)`(`\
