@@ -95,5 +95,136 @@ We see that the diagnostics indicate issues here, because more than half of the 
 
 ## Prototype for bridge sampling
 
+The standalone script [loo_prototype.R](loo_prototype.R) runs the simulation and
+model above, then computes both approximations for all 500 posterior draws and
+all 100 patients. Run it from the repository root:
+
+```{r prototype-run, eval=FALSE}
+source("design/loo_prototype.R")
+```
+
+This is example-specific script code, not an automated package interface. It
+requires `bridgesampling` in addition to the packages used by the example. The
+sampling seed is fixed in the script for reproducibility, and `sig_figs = 18`
+retains precision for the R/Stan likelihood check. A quick preliminary
+run can set `prototype_draw_ids <- seq_len(20)` before sourcing it; remove that
+object to restore all draws. To repeat only the approximation calculations in
+the same R session, set `reuse_prototype_fit <- TRUE` first. The full bridge
+calculation involves 50,000 conditional sampling and bridge calculations, so
+start with the smaller draw subset when exploring the script.
+
+Let $b_i$ be patient $i$'s random slope and let $\theta$ contain all population
+parameters, including the arm-specific slope means and standard deviations.
+For each full-posterior draw $\theta^{(s)}$, both methods target
+
+$$
+m_i(\theta^{(s)}) = \int
+p(y_{i,\mathrm{long}}, t_i, \delta_i \mid b_i, \theta^{(s)})
+p(b_i \mid \theta^{(s)})\,\mathrm{d}b_i.
+$$
+
+This evaluates prediction for a new patient, conditional on their arm, study,
+and covariates. The likelihood is conditional on the observation schedule and
+censoring assumptions already used by the model. It integrates the slope shared
+by the two submodels **jointly**; multiplying separately marginalised survival
+and longitudinal likelihoods would give a different target.
+
+Following [Riha's case study](https://annariha.github.io/casestudies/approx-logo-cv/index.html#bridgesampling-psis-logo-cv)
+and [Riha et al., Section 2.3](https://arxiv.org/html/2609.05713v1#S2.SS3),
+the bridge calculation estimates this patient-specific normalising constant,
+not the marginal likelihood of the whole model. For every patient/draw pair:
+
+1. Fix the population parameters at that posterior draw.
+2. Construct the normalised slope prior times the patient's longitudinal and
+   survival likelihoods, retaining all density constants.
+3. Generate 1,000 conditional slope samples after 200 burn-in iterations using
+   an independent Metropolis sampler with a Student-$t_5$ proposal centred at
+   the conditional mode. These are additional conditional samples; pooling the
+   original patient slope draws would not condition on the fixed population
+   parameters.
+4. Pass these samples and the log density to
+   `bridgesampling::bridge_sampler()` using its matrix interface. Store `logml`
+   in `log_lik_bridge[s, i]`.
+
+For numerical conditioning, the script completes the square in the Gaussian
+longitudinal likelihood and slope prior, then works on a standardised slope
+coordinate. The transformation's Jacobian is included. Censored longitudinal
+values contribute normal log-CDFs. Survival contributions reproduce Stan's
+15-node quadrature and hazard cap, rather than silently substituting analytic
+Weibull integration. Every reconstructed conditional likelihood is checked
+against Stan's original `log_lik` at the original sampled slope.
+
+The script records Metropolis acceptance, bridge iteration counts, and estimated
+bridge relative mean squared errors. Increase `prototype_bridge_draws` to check
+sensitivity to inner Monte Carlo error.
+
 ## Prototype for Laplace approximation
 
+For the same patient/draw pair, the script finds the mode $\hat z_i$ of the
+standardised log joint density $\log q_i(z)$ and computes its negative second
+derivative $H_i$. The approximation is
+
+$$
+\log m_i(\theta^{(s)}) \approx
+\log q_i(\hat z_i) + \tfrac12\log(2\pi) - \tfrac12\log H_i.
+$$
+
+The script uses `optim()` and `optimHess()` and checks convergence and positive
+curvature. This is a Laplace approximation **over the patient's random slope**
+at each population draw; the full posterior is still represented by MCMC.
+The Gaussian longitudinal submodel alone would give an exact Gaussian integral;
+the linked survival term and any longitudinal censoring can make it non-Gaussian.
+
+Because this example has just one patient-specific parameter, centred and scaled
+`integrate()` calculations provide an additional reference in `log_lik_quad`.
+This separates Laplace approximation error from bridge Monte Carlo error. It
+checks the marginalisation calculation, not the accuracy of PSIS against actual
+leave-one-patient-out refits.
+
+Each method produces a draws-by-patients matrix. The script calculates
+`loo::relative_eff()` using the original posterior chain identifiers, then runs
+`loo::loo()` separately on the three matrices. It prints the conditional
+`stanmod$loo()` result as a baseline, the integrated PSIS diagnostics, and a
+comparison against quadrature on both log-integral and patient-level elpd scales.
+Remaining high Pareto-$k$ values still require investigation; agreement between
+the two integration methods alone does not validate the PSIS approximation.
+
+The one-chain, 500-draw fit reproduces the small exploratory example. It supports
+a prototype comparison; a substantive CV analysis should use a longer,
+multiple-chain fit and inspect its sampling diagnostics.
+
+
+## Prototype results
+
+The complete example was run with simulation seed 129, Stan seed 1443422138,
+500 full-posterior draws, and 1,000 conditional slope samples per bridge
+calculation. Validation processed four batches of 125 posterior draws in
+parallel, then combined the matrices **before** calculating the final PSIS
+results. The companion script uses serial loops for readability; its bridge
+Monte Carlo realisation can differ slightly from this batched run.
+
+| Method | elpd | LOOIC | Maximum Pareto-$k$ |
+|:--|--:|--:|--:|
+| Bridge + PSIS | -4237.619 | 8475.238 | 0.528 |
+| Laplace + PSIS | -4237.617 | 8475.234 | 0.507 |
+| Quadrature + PSIS | -4237.617 | 8475.234 | 0.507 |
+
+The bridge–Laplace LOOIC difference is approximately 0.004, compared with a
+LOOIC standard error of 52.2. All integrated Pareto-$k$ values are below the
+500-draw diagnostic threshold of approximately 0.63. The original conditional
+calculation has 63 patients with Pareto-$k > 0.7$.
+
+Across all 50,000 patient/draw pairs, the RMS log-integral errors against
+quadrature were 0.00218 for bridge sampling and $8.6\times10^{-9}$ for Laplace;
+the maximum absolute errors were 0.0146 and $4.6\times10^{-7}$, respectively.
+The largest patient-level elpd difference from quadrature was 0.00059 for bridge
+sampling and $1.9\times10^{-8}$ for Laplace. Laplace happens to be extremely
+accurate here; bridge sampling adds inner Monte Carlo noise and is not
+necessarily the more accurate approximation at this computational budget.
+
+All reconstructed conditional likelihoods matched Stan's `log_lik` within
+$1.8\times10^{-12}$. The conditional Metropolis acceptance rate was at least
+0.895; bridge sampling required at most six iterations, with a maximum estimated
+relative MSE of $2.4\times10^{-5}$. The full fit had no divergent transitions or
+maximum-treedepth hits. This supports agreement of the two marginalisation
+methods for this example; exact leave-one-patient-out refits have not been run.
