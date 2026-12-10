@@ -705,7 +705,7 @@ $ESTIMATION METHOD=NUTS INTERACTION AUTO=1 NBURN=500 NITER=1000 SEED=125125 PRIN
 Run 124 used penalised likelihood to estimate the posterior mode with
 asymptotic standard errors. Run 125 sampled the joint posterior of `THETA`,
 `OMEGA` and the individual `ETA` values. It summarised the draws using posterior
-means, standard deviations and 2.5th and 97.5th percentiles. The control file
+means, standard deviations and 2.5% and 97.5% quantiles. The control file
 omitted the `$COVARIANCE` step.
 
 
@@ -906,17 +906,17 @@ nonmem_125_shrinkage |>
       sprintf("**%.1f**", cv_percent(mean_125)),
       sprintf("%.1f", cv_percent(mean_125))
     ),
-    `CV 95% CrI (%)` = sprintf(
+    `CV 95% CI (%)` = sprintf(
       "%.1f–%.1f", cv_percent(lower_125), cv_percent(upper_125)
     ),
-    `η-shrinkage (%)` = sprintf("%.1f", shrinkage_pct)
+    `eta-shrinkage (%)` = sprintf("%.1f", shrinkage_pct)
   ) |>
   knitr::kable(format = "pipe")
 ```
 
 
 
-|Parameter |CV (%)    |CV 95% CrI (%) |η-shrinkage (%) |
+|Parameter |CV (%)    |CV 95% CI (%) |eta-shrinkage (%) |
 |:---------|:---------|:--------------|:---------------|
 |KG        |**122.3** |108.1–139.9    |18.2            |
 |KS        |**56.6**  |49.4–65.1      |29.0            |

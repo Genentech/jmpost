@@ -741,10 +741,10 @@ nonmem_125_shrinkage |>
             sprintf("**%.1f**", cv_percent(mean_125)),
             sprintf("%.1f", cv_percent(mean_125))
         ),
-        `CV 95% CrI (%)` = sprintf(
+        `CV 95% CI (%)` = sprintf(
             "%.1f–%.1f", cv_percent(lower_125), cv_percent(upper_125)
         ),
-        `η-shrinkage (%)` = sprintf("%.1f", shrinkage_pct)
+        `eta-shrinkage (%)` = sprintf("%.1f", shrinkage_pct)
     ) |>
     knitr::kable(format = "pipe")
 ```
