@@ -621,7 +621,9 @@ subject $i$ is
 $$
 y_{ij} = \mathrm{BSL}_i \left(\exp(\mathrm{KG}_i t_{ij}) + \exp(-\mathrm{KS}_i t_{ij}) - 1\right) + \varepsilon_{ij}
 \quad (t_{ij} > 0),
-\qquad
+$$
+
+$$
 y_{ij} = \mathrm{BSL}_i \exp(\mathrm{KG}_i t_{ij}) + \varepsilon_{ij}
 \quad (t_{ij} \leq 0),
 $$
@@ -630,7 +632,7 @@ with additive normal residual error $\varepsilon_{ij} \sim N(0, \theta_4)$, wher
 $\theta_4$ is a variance. This is the same structural model as
 `LongitudinalSteinFojoCov`. The growth rate KG, the shrinkage rate KS and the
 baseline BSL are log-normally distributed with independent random effects
-(diagonal $\Omega$). The final covariate model (run 118, also used in run 124)
+(diagonal $\Omega$). The final covariate model (run 118, also used in runs 124 and 125)
 is explicitly
 
 $$
@@ -690,9 +692,40 @@ corresponding Bayesian priors are normal distributions restricted to positive
 values. Their truncation normalisers are constant because the prior
 hyperparameters are fixed, so they do not affect the estimates.
 
+Run 125 re-estimated run 124 as a full Bayesian analysis using the same
+model, data, initial estimates and `$PRIOR NWPRI` block. An Iterative Two Stage
+(ITS) step approached the posterior mode before Hamiltonian Monte Carlo
+sampling with the No-U-Turn Sampler (NUTS).
+
+```text
+$ESTIMATION METHOD=ITS INTERACTION NITER=200 PRINT=10 NOABORT CTYPE=3
+$ESTIMATION METHOD=NUTS INTERACTION AUTO=1 NBURN=500 NITER=1000 SEED=125125 PRINT=50 NOABORT
+```
+
+Run 124 used penalised likelihood to estimate the posterior mode with
+asymptotic standard errors. Run 125 sampled the joint posterior of `THETA`,
+`OMEGA` and the individual `ETA` values. It summarised the draws using posterior
+means, standard deviations and 2.5% and 97.5% quantiles. The control file
+omitted the `$COVARIANCE` step.
+
+
+
+Estimation took 6,223
+seconds for one chain with 500 warm-up iterations
+and 1,000 retained draws.
+With the chain split into 4 segments,
+$\hat{R}$ was at most 1.013 for all parameters.
+The lowest effective sample sizes were
+145 for $\omega^2_{KS}$,
+286 for $\theta_2$ (KS) and
+303 for $\theta_7$ (LIVERMET on KS).
+The sampler reached the maximum tree depth of
+10 in
+12 iterations, all during warm-up.
+
 Important differences to keep in mind when comparing:
 
-- NONMEM (FOCE-I with priors) reports a penalised maximum likelihood /
+- Run 124 (FOCE-I with priors) reports a penalised maximum likelihood /
   posterior mode estimate in the parametrisation of $\theta$ and $\Omega$, while
   `jmpost` reports posterior summaries (here medians) from a full Bayesian
   analysis that samples the random effects and marginalises them in the
@@ -728,6 +761,7 @@ does not depend on the original NONMEM output directory:
 
 
 ``` r
+nonmem_124_ofv <- 19476.183
 nonmem_124 <- tibble::tribble(
   ~nonmem, ~predictor, ~covariate, ~estimate, ~rse_percent, ~scale,
   "theta1: KG, ECOG 0", "mu_g", "(Intercept)", 0.382695, 6.8, "log",
@@ -784,6 +818,111 @@ standard deviations (`lm_sfc_omega_*_intercept`), and unchanged covariate
 coefficients (`lm_sfc_mu_*_coefficients`). The OFV of run 124 is 19476.183
 (including the prior term); it is not comparable to the `jmpost` log
 likelihood.
+
+Run 125 uses NUTS with `$PRIOR`. The table reports posterior means, relative
+standard errors (RSEs) and 95% credible intervals on the NONMEM scales.
+The RSE is the posterior standard deviation divided by the magnitude of the
+posterior mean, expressed as a percentage. Covariate effects are on the log
+scale, with $\theta_9$ the power on AGE/60. Bold means mark the parameters
+that differed notably from the FOCE runs in the NONMEM report.
+
+
+``` r
+nonmem_125 <- tibble::tribble(
+  ~nonmem, ~mean_125, ~rse_125, ~lower_125, ~upper_125,
+  "theta1: KG, ECOG 0", 0.3392, 7.7, 0.288, 0.394,
+  "theta2: KS, FOLFOX alone, no liver metastases", 1.006, 17.5, 0.681, 1.354,
+  "theta3: BSL, no liver metastases, ECOG 0, age 60", 60.81, 11.8, 47.5, 76.3,
+  "theta4: residual variance", 139.7, 3.9, 129.7, 150.8,
+  "theta5: ATRT on KS", 0.1383, 47.8, 0.016, 0.262,
+  "theta6: LIVERMET on BSL", 0.6231, 19.6, 0.385, 0.856,
+  "theta7: LIVERMET on KS", 0.8006, 21.7, 0.491, 1.157,
+  "theta8: BECOG on KG", 0.3529, 29.6, 0.150, 0.561,
+  "theta9: AGE on BSL (power, per log(AGE / 60))", -0.6302, 25.4, -0.934, -0.312,
+  "theta10: BECOG on BSL", 0.2518, 27.0, 0.119, 0.386,
+  "omega2 KG", 0.9142, 8.7, 0.774, 1.084,
+  "omega2 KS", 0.2777, 12.8, 0.218, 0.353,
+  "omega2 BSL", 0.5111, 6.8, 0.448, 0.580
+)
+
+nonmem_125 |>
+  dplyr::transmute(
+    Estimand = nonmem,
+    `Posterior mean` = dplyr::if_else(
+      nonmem %in% c("theta1: KG, ECOG 0", "omega2 KG", "omega2 KS"),
+      paste0("**", mean_125, "**"),
+      as.character(mean_125)
+    ),
+    `RSE (%)` = rse_125,
+    `2.5%` = lower_125,
+    `97.5%` = upper_125
+  ) |>
+  knitr::kable(format = "pipe", digits = 4)
+```
+
+
+
+|Estimand                                         |Posterior mean | RSE (%)|    2.5%|   97.5%|
+|:------------------------------------------------|:--------------|-------:|-------:|-------:|
+|theta1: KG, ECOG 0                               |**0.3392**     |     7.7|   0.288|   0.394|
+|theta2: KS, FOLFOX alone, no liver metastases    |1.006          |    17.5|   0.681|   1.354|
+|theta3: BSL, no liver metastases, ECOG 0, age 60 |60.81          |    11.8|  47.500|  76.300|
+|theta4: residual variance                        |139.7          |     3.9| 129.700| 150.800|
+|theta5: ATRT on KS                               |0.1383         |    47.8|   0.016|   0.262|
+|theta6: LIVERMET on BSL                          |0.6231         |    19.6|   0.385|   0.856|
+|theta7: LIVERMET on KS                           |0.8006         |    21.7|   0.491|   1.157|
+|theta8: BECOG on KG                              |0.3529         |    29.6|   0.150|   0.561|
+|theta9: AGE on BSL (power, per log(AGE / 60))    |-0.6302        |    25.4|  -0.934|  -0.312|
+|theta10: BECOG on BSL                            |0.2518         |    27.0|   0.119|   0.386|
+|omega2 KG                                        |**0.9142**     |     8.7|   0.774|   1.084|
+|omega2 KS                                        |**0.2777**     |    12.8|   0.218|   0.353|
+|omega2 BSL                                       |0.5111         |     6.8|   0.448|   0.580|
+
+
+
+For between-subject variability, CV is $100\sqrt{\exp(\omega^2)-1}$ in
+percent. The table applies this transformation to the reported posterior
+mean and credible interval endpoints of $\omega^2$. These calculations use
+the rounded variance summaries. The $\eta$-shrinkage values are the
+SD-based `ETASHRINKSD` results reported for the NUTS step.
+
+
+``` r
+nonmem_125_shrinkage <- tibble::tribble(
+  ~nonmem, ~shrinkage_pct,
+  "omega2 KG", 18.2,
+  "omega2 KS", 29.0,
+  "omega2 BSL", 1.9
+)
+
+cv_percent <- function(variance) 100 * sqrt(expm1(variance))
+
+nonmem_125_shrinkage |>
+  dplyr::left_join(nonmem_125, by = "nonmem", relationship = "one-to-one") |>
+  dplyr::transmute(
+    Parameter = sub("^omega2 ", "", nonmem),
+    `CV (%)` = dplyr::if_else(
+      Parameter %in% c("KG", "KS"),
+      sprintf("**%.1f**", cv_percent(mean_125)),
+      sprintf("%.1f", cv_percent(mean_125))
+    ),
+    `CV 95% CI (%)` = sprintf(
+      "%.1f–%.1f", cv_percent(lower_125), cv_percent(upper_125)
+    ),
+    `eta-shrinkage (%)` = sprintf("%.1f", shrinkage_pct)
+  ) |>
+  knitr::kable(format = "pipe")
+```
+
+
+
+|Parameter |CV (%)    |CV 95% CI (%) |eta-shrinkage (%) |
+|:---------|:---------|:--------------|:---------------|
+|KG        |**122.3** |108.1–139.9    |18.2            |
+|KS        |**56.6**  |49.4–65.1      |29.0            |
+|BSL       |81.7      |75.2–88.7      |1.9             |
+
+
 
 ### Data
 
@@ -996,8 +1135,7 @@ if (file.exists(nm_samples_file)) {
 
 ### Comparison
 
-The saved fit contains four chains with 1,000 post-warmup draws each. We
-first check the sampler diagnostics and retain the parameter names alongside
+We first check the sampler diagnostics and retain the parameter names alongside
 the summaries on the internal `jmpost` scales.
 
 
@@ -1012,7 +1150,8 @@ nm_pop_pars <- c(
   "lm_sfc_sigma"
 )
 nm_mcmc <- cmdstanr::as.CmdStanMCMC(nm_samples)
-nm_mcmc$diagnostic_summary()
+nm_sampler_diagnostics <- nm_mcmc$diagnostic_summary()
+nm_sampler_diagnostics
 #> $num_divergent
 #> [1] 0 0 0 0
 #> 
@@ -1049,11 +1188,22 @@ knitr::kable(nm_diagnostics, digits = 3)
 
 
 
-There are no divergent transitions or maximum-treedepth hits, and E-BFMI is
-above 0.5 in every chain. Mixing is slower for the growth intercept and its
-ECOG coefficient (bulk effective sample sizes approximately 250 and 319;
-R-hat approximately 1.007 and 1.011). These parameters would benefit from
-more effective draws before drawing conclusions about small differences.
+The saved fit contains 4 chains with
+1,000 post-warm-up draws each.
+Across chains there are 0
+divergent transitions and 0
+maximum tree-depth hits. The minimum E-BFMI is
+0.54.
+
+For the growth intercept and its ECOG coefficient, the bulk effective
+sample sizes are
+250
+and 319,
+respectively. Their R-hat values are
+1.007
+and 1.011.
+These parameters would benefit from more effective draws before drawing
+conclusions about small differences.
 
 #### The same estimands side by side
 
@@ -1063,7 +1213,7 @@ mm squared, covariate coefficients on their original log-effect/power scales,
 and between-subject variances of the log parameters. Reference groups are
 those specified above. The `jmpost` columns are posterior medians and 90%
 equal-tailed credible intervals, computed after transforming each draw.
-NONMEM reports FOCE-I estimates with priors and relative standard errors
+Run 124 reports FOCE-I estimates with priors and relative standard errors
 (RSE, %); these RSEs are covariance-step uncertainty measures, not posterior
 credible intervals.
 
@@ -1106,12 +1256,24 @@ nm_native_summary <- lapply(seq_len(nrow(nm_comparison)), function(i) {
   )
   tibble::tibble(
     median = median(draws),
+    mean = mean(draws),
+    q025 = unname(quantile(draws, 0.025)),
+    q975 = unname(quantile(draws, 0.975)),
     q5 = unname(quantile(draws, 0.05)),
     q95 = unname(quantile(draws, 0.95))
   )
 }) |>
   dplyr::bind_rows()
-nm_comparison <- dplyr::bind_cols(nm_comparison, nm_native_summary)
+nm_comparison <- dplyr::bind_cols(nm_comparison, nm_native_summary) |>
+  dplyr::mutate(parameter = sub(":.*$", "", nonmem))
+
+format_comparison <- function(results, parameter, columns, digits) {
+  values <- results[results$parameter == parameter, columns]
+  stopifnot(nrow(values) == 1L)
+  paste(sprintf("%.*f", digits, unlist(values)), collapse = " and ")
+}
+
+nm_124_inside <- with(nm_comparison, estimate >= q5 & estimate <= q95)
 
 nm_comparison |>
   dplyr::transmute(
@@ -1145,27 +1307,95 @@ nm_comparison |>
 
 
 
-The typical growth rate is approximately 0.341/year in `jmpost` versus
-0.383/year in NONMEM; typical shrinkage is 1.020/year versus 1.049/year.
-Baseline size is approximately 61.4 mm versus 61.0 mm. The covariate effects
-are close across the two methods, including the treatment effect on shrinkage
-(approximately 0.138 versus 0.137 on the log scale).
+The `jmpost` posterior median and run 124 estimate are
+0.341 and 0.383
+per year for typical KG,
+1.020 and 1.049
+per year for typical KS, and
+61.4 and 61.0
+mm for typical baseline size. For the treatment effect on KS the values are
+0.138 and 0.137
+on the log scale.
 
-The largest relative differences are in the between-subject variances for
-log KG and log KS: approximately 0.905 versus 0.798, and 0.275 versus 0.225,
-respectively. The NONMEM variance estimate for log KS (0.225) lies just
-below the `jmpost` 90% credible interval (0.226 to 0.337); the other 12
-NONMEM point estimates fall within the corresponding intervals. This is
-descriptive agreement; the intervals are not a formal test of equivalence.
-Matching the data, model and priors still leaves the FOCE approximation and posterior-mode versus
-posterior-median distinction discussed above.
+The corresponding between-subject variance estimates are
+0.905 and 0.798
+for log KG and
+0.275 and 0.225
+for log KS. The `jmpost` 90% credible interval for the variance of log KS has
+endpoints
+0.226 and 0.337.
+Overall, 12 of 13 run 124 estimates
+fall within the corresponding 90% credible intervals. This is a descriptive
+comparison. The FOCE approximation and the difference between posterior modes
+and medians still apply when the data, model and priors match.
+
+#### Run 125 NUTS comparison
+
+For the comparison with run 125, both fits are summarised by posterior
+means and 95% credible intervals on the NONMEM scales. The `jmpost`
+summaries are computed from the transformed draws of the same fit used in
+the run 124 comparison.
+
+
+``` r
+nm_nuts_comparison <- nm_comparison |>
+  dplyr::left_join(nonmem_125, by = "nonmem", relationship = "one-to-one")
+stopifnot(!anyNA(nm_nuts_comparison$mean_125))
+nm_125_overlap <- with(nm_nuts_comparison, q025 <= upper_125 & q975 >= lower_125)
+
+nm_nuts_comparison |>
+  dplyr::transmute(
+    Estimand = nonmem,
+    `jmpost mean` = mean,
+    `jmpost 2.5%` = q025,
+    `jmpost 97.5%` = q975,
+    `Run 125 mean` = mean_125,
+    `Run 125 2.5%` = lower_125,
+    `Run 125 97.5%` = upper_125
+  ) |>
+  knitr::kable(digits = 4)
+```
+
+
+
+|Estimand                                         | jmpost mean| jmpost 2.5%| jmpost 97.5%| Run 125 mean| Run 125 2.5%| Run 125 97.5%|
+|:------------------------------------------------|-----------:|-----------:|------------:|------------:|------------:|-------------:|
+|theta1: KG, ECOG 0                               |      0.3420|      0.2912|       0.3977|       0.3392|        0.288|         0.394|
+|theta2: KS, FOLFOX alone, no liver metastases    |      1.0319|      0.7103|       1.4124|       1.0060|        0.681|         1.354|
+|theta3: BSL, no liver metastases, ECOG 0, age 60 |     61.8570|     47.2460|      78.1765|      60.8100|       47.500|        76.300|
+|theta4: residual variance                        |    140.0123|    129.5951|     151.4421|     139.7000|      129.700|       150.800|
+|theta5: ATRT on KS                               |      0.1378|      0.0035|       0.2678|       0.1383|        0.016|         0.262|
+|theta6: LIVERMET on BSL                          |      0.6081|      0.3619|       0.8673|       0.6231|        0.385|         0.856|
+|theta7: LIVERMET on KS                           |      0.7759|      0.4507|       1.1322|       0.8006|        0.491|         1.157|
+|theta8: BECOG on KG                              |      0.3501|      0.1337|       0.5592|       0.3529|        0.150|         0.561|
+|theta9: AGE on BSL (power, per log(AGE / 60))    |     -0.6257|     -0.9338|      -0.3030|      -0.6302|       -0.934|        -0.312|
+|theta10: BECOG on BSL                            |      0.2503|      0.1190|       0.3853|       0.2518|        0.119|         0.386|
+|omega2 KG                                        |      0.9094|      0.7586|       1.0872|       0.9142|        0.774|         1.084|
+|omega2 KS                                        |      0.2771|      0.2194|       0.3508|       0.2777|        0.218|         0.353|
+|omega2 BSL                                       |      0.5129|      0.4493|       0.5880|       0.5111|        0.448|         0.580|
+
+
+
+The two fits have overlapping 95% credible intervals for
+13 of 13 population parameters.
+The shifts from run 124 to run 125 bring typical KG and the between-subject
+variances of log KG and log KS closer to the `jmpost` estimates. The run 125 and `jmpost` posterior means are
+0.3392 and 0.3420
+per year for typical KG,
+0.9142 and 0.9094
+for the variance of log KG, and
+0.2777 and 0.2771
+for the variance of log KS. The corresponding means are
+1.006 and 1.032
+per year for typical KS and
+60.81 and 61.86
+mm for typical baseline size.
 
 ### Next steps
 
-First, in order to get closer alignment between the longitudinal model results we could use `METHOD = NUTS` in the NONMEM software, in order to also run a no-u turn sampler, i.e. Bayesian MCMC.
-
-Second, current NONMEM analysis is a two-stage approach: the tumour growth inhibition (TGI)
-model above is fitted first, and the overall survival (OS) model is then fitted
+The current NONMEM analysis is a two-stage approach. First, the tumour
+growth inhibition (TGI) model above is fitted. The overall survival (OS)
+model is then fitted
 separately in R (a Weibull `survreg` model using the individual NONMEM estimates,
 e.g. `log(KG)` and baseline SLD, as covariates). 
 
