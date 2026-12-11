@@ -11,6 +11,54 @@
 - The GSF development prototype can evaluate a one-patient density and its
   autodiff gradient through CmdStanR using the generated joint-model Stan code.
 
+## Proposed package implementation
+
+The generated-Stan prototype completed 400 draws × 100 patients in 29 seconds
+and 4,000 × 100 in 4 min 37 s after compilation. The next prototype should
+test extensibility: run the [custom covariate model](../vignettes/custom-cov-model.qmd)
+and its custom DSLD link through the same C++ adapter. Its positive, centred
+patient effects and covariate-dependent priors exercise assumptions the
+non-centred GSF benchmark could not test.
+
+1. **Define the patient contribution.** For each population draw, integrate
+   the patient's joint longitudinal and survival likelihood times the
+   normalised conditional density of their effects. Give model authors a
+   declaration of patient-local parameters, their indexing and their joint
+   conditional prior. Reuse that Stan prior in fitting and marginalisation.
+   Retain draw-dependent normalising constants and include the Jacobian exactly
+   once when integrating constrained effects on Stan's unconstrained scale.
+   Shared arm or study effects stay fixed at the draw. Report an unsupported
+   model if its contributions cannot be factored by patient conditional on
+   the shared parameters.
+2. **Generate the one-patient Stan program from the composed model.** Reuse
+   the fitted likelihood blocks, resolved links and their coefficients.
+   Custom links that contribute through the existing link interface need no
+   Laplace method. Slice the fitted Stan data by patient, preserving factor
+   levels, design columns and arm/study indices. Let extensions declare how
+   to slice additional subject or observation data. Replace the prototype's
+   GSF parameter-name matching with the declarations from step 1.
+3. **Package the compiled adapter.** Cache by rendered Stan code, adapter
+   version and toolchain. Bind each patient's data once, pass all selected
+   draws through that instance, and optimise only the patient effects. Keep
+   Stan's autodiff gradient and Hessian. Report patient and draw identifiers
+   for convergence, stationarity or positive-curvature failures.
+4. **Expose patient-level LOO on `JointModelSamples`.** Use its stored model,
+   data and draws. Return the draws-by-patients marginal log likelihood,
+   chain-aware PSIS result (pointwise elpd, LOOIC and Pareto-$k$), and mode
+   diagnostics. Preserve patient labels when mapping diagnostic flags.
+5. **Validate before extending coverage.** Check the generated likelihood at
+   sampled effects against the fitted Stan `log_lik`; check the prior and
+   Jacobian separately. Use the one-effect random-slope example for a
+   quadrature reference, GSF for a timing regression, and the custom vignette
+   for centred effects, covariates and link composition. Include censored
+   observations and a patient without an event.
+
+**Decision point.** If the custom vignette passes with the same adapter and
+no duplicated Stan density, proceed to package implementation. If it needs
+special-case code, refine the extension contract first. The current timings
+support deferring further speed work until a representative model exceeds
+the intended runtime.
+
 ## The problem
 
 Here is an example showing the problem:
