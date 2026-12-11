@@ -25,6 +25,7 @@ NULL
 
 setClassUnion("LongitudinalModel_OR_NULL", c("LongitudinalModel", "NULL"))
 setClassUnion("SurvivalModel_OR_NULL", c("SurvivalModel", "NULL"))
+setClassUnion("PatientPriorModule_OR_NULL", c("StanModule", "NULL"))
 
 # JointModel-class ----
 
@@ -34,6 +35,11 @@ setClassUnion("SurvivalModel_OR_NULL", c("SurvivalModel", "NULL"))
 #' @slot survival ([`SurvivalModel`] or `NULL`)\cr the survival model.
 #' @slot link (`Link`)\cr the link.
 #' @slot parameters (`ParameterList`)\cr the parameter declaration and prior specification.
+#' @slot patient_effects (`character`)\cr names of subject-indexed parameters to
+#'   integrate jointly for each patient.
+#' @slot patient_prior (`StanModule` or `NULL`)\cr an optional module containing
+#'   the conditional prior when it is not the entire source module's model
+#'   block.
 #'
 #' @family JointModel
 #' @export JointModel
@@ -44,7 +50,9 @@ setClassUnion("SurvivalModel_OR_NULL", c("SurvivalModel", "NULL"))
         longitudinal = "LongitudinalModel_OR_NULL",
         survival = "SurvivalModel_OR_NULL",
         link = "Link",
-        parameters = "ParameterList"
+        parameters = "ParameterList",
+        patient_effects = "character",
+        patient_prior = "PatientPriorModule_OR_NULL"
     )
 )
 
@@ -54,6 +62,19 @@ setClassUnion("SurvivalModel_OR_NULL", c("SurvivalModel", "NULL"))
 #'   the survival model.
 #' @typed link: Link
 #'   the link.
+#' @param patient_effects Names of subject-indexed parameters to integrate
+#'   jointly for each patient. Each name must identify a non-constant parameter
+#'   with size `"n_subjects"`. The default, `character()`, leaves patient-level
+#'   integration disabled.
+#' @param patient_prior Optional [`StanModule`] containing the conditional
+#'   patient prior. By default, the source longitudinal module's entire `model`
+#'   block is treated as that prior. If that block also contains other
+#'   contributions, move the conditional prior into `patient_prior`; its model
+#'   block is added once to the fitted model and used for patient integration.
+#'   Prior statements generated from the selected parameter declarations are
+#'   included as well. Keep the prior normalised and do not add a separate
+#'   parameter-transform Jacobian; the unconstrained evaluator must apply
+#'   Stan's declared transform Jacobian exactly once.
 #' @rdname JointModel-class
 #'
 #' @returns A `JointModel` object.
@@ -63,8 +84,27 @@ setClassUnion("SurvivalModel_OR_NULL", c("SurvivalModel", "NULL"))
 JointModel <- function(
     longitudinal = NULL,
     survival = NULL,
-    link = Link()
+    link = Link(),
+    patient_effects = character(),
+    patient_prior = NULL
 ) {
+    assert_that(
+        is.character(patient_effects),
+        !anyNA(patient_effects),
+        all(nzchar(patient_effects)),
+        all(patient_effects == trimws(patient_effects)),
+        !anyDuplicated(patient_effects),
+        msg = "`patient_effects` must contain unique, non-empty parameter names"
+    )
+    assert_that(
+        is.null(patient_prior) || is(patient_prior, "StanModule"),
+        msg = "`patient_prior` must be a `StanModule` or `NULL`"
+    )
+    assert_that(
+        length(patient_effects) > 0 || is.null(patient_prior),
+        msg = "`patient_prior` can only be supplied with `patient_effects`"
+    )
+
     link <- resolvePromise(Link(link), longitudinal)
 
     if (length(link) > 0) {
@@ -80,12 +120,91 @@ JointModel <- function(
         )
     )
 
+    if (length(patient_effects) > 0) {
+        parameter_names <- vapply(
+            parameters@parameters,
+            \(parameter) parameter@name,
+            character(1)
+        )
+        for (effect in patient_effects) {
+            matching <- which(parameter_names == effect)
+            assert_that(
+                length(matching) == 1,
+                msg = sprintf(
+                    paste(
+                        "`patient_effects` name '%s' must identify",
+                        "exactly one parameter"
+                    ),
+                    effect
+                )
+            )
+            parameter <- parameters@parameters[[matching]]
+            assert_that(
+                identical(parameter@size, "n_subjects"),
+                msg = sprintf(
+                    "Patient effect '%s' must have size \"n_subjects\"",
+                    effect
+                )
+            )
+            assert_that(
+                !parameter@prior@.is_const,
+                msg = sprintf(
+                    "Patient effect '%s' cannot have a constant prior",
+                    effect
+                )
+            )
+        }
+        assert_that(
+            !is.null(longitudinal) || !is.null(patient_prior),
+            msg = paste(
+                "`patient_effects` requires a longitudinal model to provide",
+                "its source model block, or an explicit `patient_prior`"
+            )
+        )
+    }
+
     .JointModel(
         longitudinal = longitudinal,
         survival = survival,
         link = link,
-        parameters = parameters
+        parameters = parameters,
+        patient_effects = patient_effects,
+        patient_prior = patient_prior
     )
+}
+
+#' Resolve the conditional patient prior for a joint model
+#'
+#' @param object A [`JointModel`] with patient effects enabled.
+#'
+#' @returns A [`StanModule`] containing the patient-prior model statements,
+#'   including prior statements generated from the selected parameter
+#'   declarations.
+#' @keywords internal
+patient_prior_module <- function(object) {
+    if (length(object@patient_effects) == 0) {
+        return(NULL)
+    }
+
+    model_code <- if (is.null(object@patient_prior)) {
+        object@longitudinal@source_stan@model
+    } else {
+        object@patient_prior@model
+    }
+    parameter_names <- vapply(
+        object@parameters@parameters,
+        \(parameter) parameter@name,
+        character(1)
+    )
+    effect_parameters <- object@parameters@parameters[
+        match(object@patient_effects, parameter_names)
+    ]
+    parameter_priors <- lapply(effect_parameters, function(parameter) {
+        as.StanModule.Parameter(parameter)@model
+    })
+    model_code <- c(model_code, unlist(parameter_priors, use.names = FALSE))
+
+    StanModule(as_stan_file(model = model_code))
 }
 
 
@@ -116,7 +235,11 @@ as.StanModule.JointModel <- function(object, ...) {
     longitudinal <- add_missing_stan_blocks(as.list(object@longitudinal))
     survival <- add_missing_stan_blocks(as.list(object@survival))
     link <- add_missing_stan_blocks(as.list(object@link))
-    priors <- add_missing_stan_blocks(as.list(object@parameters))
+    priors_module <- as.StanModule(object@parameters)
+    if (!is.null(object@patient_prior)) {
+        priors_module <- merge(priors_module, object@patient_prior)
+    }
+    priors <- add_missing_stan_blocks(as.list(priors_module))
 
     # Evaluate the same prior statements in generated quantities, including
     # hierarchical distributions and explicit Jacobian adjustments. The two

@@ -41,6 +41,9 @@ model specification.
 \item{\code{scaled_variance}}{logical scalar, whether the variance should be scaled
 by the expected value, corresponding to a multiplicative model. If not,
 then an additive error model is used.}
+
+\item{\code{source_stan}}{(\code{StanModule})\cr the model-specific module before the
+shared longitudinal likelihood is added.}
 }}
 
 \examples{

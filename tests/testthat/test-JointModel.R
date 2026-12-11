@@ -10,6 +10,108 @@ test_that("JointModel smoke tests", {
     expect_true(nchar(jm_char) > 3000)
 })
 
+test_that(
+    "patient effects retain their source prior and parameter declaration",
+    {
+        source_stan <- StanModule("")
+        longitudinal <- LongitudinalModel(
+            stan = source_stan,
+            scaled_variance = FALSE,
+            parameters = ParameterList(
+                Parameter(prior_normal(0, 1), "patient_effect", "n_subjects")
+            )
+        )
+        model <- JointModel(
+            longitudinal = longitudinal,
+            patient_effects = "patient_effect"
+        )
+
+        expect_equal(longitudinal@source_stan@model, source_stan@model)
+        expect_match(
+            paste(patient_prior_module(model)@model, collapse = "\n"),
+            "patient_effect ~ normal\\("
+        )
+        expect_match(
+            paste(as.StanModule(model)@model, collapse = "\n"),
+            "patient_effect ~ normal\\("
+        )
+    }
+)
+
+test_that(
+    "explicit patient priors are fitted once and replace the source prior",
+    {
+        longitudinal <- LongitudinalModel(
+            stan = StanModule("model {\n    target += 0;\n}"),
+            scaled_variance = FALSE,
+            parameters = ParameterList(
+                Parameter(
+                    prior_init_only(prior_normal(0, 1)),
+                    "patient_effect",
+                    "n_subjects"
+                )
+            )
+        )
+        patient_prior <- StanModule(
+            "model {\n    patient_effect ~ normal(0, 1);\n}"
+        )
+        model <- JointModel(
+            longitudinal = longitudinal,
+            patient_effects = "patient_effect",
+            patient_prior = patient_prior
+        )
+        fitted_model <- as.StanModule(model)
+        fitted_model_code <- paste(fitted_model@model, collapse = "\n")
+        integration_prior <- paste(
+            patient_prior_module(model)@model,
+            collapse = "\n"
+        )
+
+        expect_stan_syntax(fitted_model)
+        expect_equal(
+            stringr::str_count(fitted_model_code, fixed("target += 0;")),
+            1L
+        )
+        expect_equal(
+            stringr::str_count(
+                fitted_model_code,
+                fixed("patient_effect ~ normal(0, 1);")
+            ),
+            1L
+        )
+        expect_false(grepl("target += 0;", integration_prior, fixed = TRUE))
+        expect_match(integration_prior, "patient_effect ~ normal\\(0, 1\\);")
+    }
+)
+
+test_that("patient effects must name subject-indexed parameters", {
+    parameters <- ParameterList(
+        Parameter(prior_normal(0, 1), "patient_effect", "n_subjects"),
+        Parameter(prior_normal(0, 1), "population_effect", "n_arms")
+    )
+    longitudinal <- LongitudinalModel(
+        parameters = parameters,
+        scaled_variance = FALSE
+    )
+
+    expect_error(
+        JointModel(longitudinal, patient_effects = "unknown_effect"),
+        "must identify exactly one parameter"
+    )
+    expect_error(
+        JointModel(longitudinal, patient_effects = "population_effect"),
+        "must have size"
+    )
+    expect_error(
+        JointModel(longitudinal, patient_effects = c(
+            "patient_effect",
+            "patient_effect"
+        )),
+        "unique"
+    )
+})
+
+
 test_that("horseshoe coefficients compose in joint and single-component models", {
     longitudinal <- LongitudinalSteinFojoCov(
         mu_s_coefficients_prior = prior_horseshoe(),

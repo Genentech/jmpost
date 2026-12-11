@@ -7,7 +7,13 @@
 \alias{JointModel}
 \title{Joint Model Object and Constructor Function}
 \usage{
-JointModel(longitudinal = NULL, survival = NULL, link = Link())
+JointModel(
+  longitudinal = NULL,
+  survival = NULL,
+  link = Link(),
+  patient_effects = character(),
+  patient_prior = NULL
+)
 }
 \arguments{
 \item{longitudinal}{(\code{LongitudinalModel} or \code{NULL}) the longitudinal model.}
@@ -15,6 +21,21 @@ JointModel(longitudinal = NULL, survival = NULL, link = Link())
 \item{survival}{(\code{SurvivalModel} or \code{NULL}) the survival model.}
 
 \item{link}{(\code{Link}) the link.}
+
+\item{patient_effects}{Names of subject-indexed parameters to integrate
+jointly for each patient. Each name must identify a non-constant parameter
+with size \code{"n_subjects"}. The default, \code{character()}, leaves patient-level
+integration disabled.}
+
+\item{patient_prior}{Optional \code{\link{StanModule}} containing the conditional
+patient prior. By default, the source longitudinal module's entire \code{model}
+block is treated as that prior. If that block also contains other
+contributions, move the conditional prior into \code{patient_prior}; its model
+block is added once to the fitted model and used for patient integration.
+Prior statements generated from the selected parameter declarations are
+included as well. Keep the prior normalised and do not add a separate
+parameter-transform Jacobian; the unconstrained evaluator must apply
+Stan's declared transform Jacobian exactly once.}
 }
 \value{
 A \code{JointModel} object.
@@ -32,6 +53,13 @@ Joint Model Object and Constructor Function
 \item{\code{link}}{(\code{Link})\cr the link.}
 
 \item{\code{parameters}}{(\code{ParameterList})\cr the parameter declaration and prior specification.}
+
+\item{\code{patient_effects}}{(\code{character})\cr names of subject-indexed parameters to
+integrate jointly for each patient.}
+
+\item{\code{patient_prior}}{(\code{StanModule} or \code{NULL})\cr an optional module containing
+the conditional prior when it is not the entire source module's model
+block.}
 }}
 
 \examples{

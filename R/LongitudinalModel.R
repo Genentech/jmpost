@@ -11,13 +11,16 @@ NULL
 #' @slot scaled_variance logical scalar, whether the variance should be scaled
 #'   by the expected value, corresponding to a multiplicative model. If not,
 #'   then an additive error model is used.
+#' @slot source_stan (`StanModule`)\cr the model-specific module before the
+#'   shared longitudinal likelihood is added.
 #'
 #' @exportClass LongitudinalModel
 .LongitudinalModel <- setClass(
     Class = "LongitudinalModel",
     contains = "StanModel",
     slots = c(
-        scaled_variance = "logical"
+        scaled_variance = "logical",
+        source_stan = "StanModule"
     )
 )
 
@@ -59,7 +62,8 @@ LongitudinalModel <- function(
             name = name,
             ...
         ),
-        scaled_variance = scaled_variance
+        scaled_variance = scaled_variance,
+        source_stan = stan
     )
 }
 
