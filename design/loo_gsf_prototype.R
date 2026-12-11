@@ -6,6 +6,8 @@ stopifnot(requireNamespace("numDeriv", quietly = TRUE),
           requireNamespace("statmod", quietly = TRUE))
 
 # Set gsf_reuse_fit <- TRUE to reuse gsf_joint_data and gsf_fit in this session.
+# The compiled comparison also needs the original gsf_model.
+gsf_compare_compiled <- isTRUE(get0("gsf_compare_compiled"))
 if (!exists("gsf_reuse_fit") || !gsf_reuse_fit) {
     set.seed(6129)
     gsf_sim <- SimJointData(
@@ -120,7 +122,11 @@ if (gsf_run_checks) {
             ids[unique(round(seq(1, length(ids), length.out = 2)))]
         }
     )))
-    gsf_quadrature_orders <- c(1, 3, 5, 7, 9, 13, 17)
+    gsf_quadrature_orders <- if (gsf_compare_compiled) {
+        c(1, 13, 17)
+    } else {
+        c(1, 3, 5, 7, 9, 13, 17)
+    }
     gsf_quadrature_grids <- lapply(gsf_quadrature_orders, function(k) {
         rule <- statmod::gauss.quad.prob(k, dist = "normal")
         indices <- as.matrix(expand.grid(rep(list(seq_len(k)), 4)))
@@ -131,12 +137,30 @@ if (gsf_run_checks) {
     })
     gsf_quadrature_checks <- list()
 }
+if (gsf_compare_compiled) {
+    stopifnot(gsf_run_checks, length(gsf_check_patient_ids) > 0)
+    source("design/loo_gsf_cmdstanr.R")
+    gsf_compiled_checks <- list()
+    gsf_compile_started <- proc.time()[[3]]
+    gsf_program <- gsf_patient_program(gsf_model)
+    gsf_patient_model <- compileStanModel(StanModule(gsf_program$code))
+    gsf_compile_seconds <- proc.time()[[3]] - gsf_compile_started
+    gsf_patient_fit <- NULL
+    gsf_setup_seconds <- 0
+    # The compiled path checks the same deterministic patient/draw subset.
+    gsf_subject_ids <- gsf_check_patient_ids
+}
 
 # Short local closures keep the patient/draw calculations visible in this
 # script. These are not generic package functions.
 gsf_log_sum_exp <- function(v) {
     a <- max(v)
     a + log(sum(exp(v - a)))
+}
+gsf_eval_draw_rows <- if (gsf_compare_compiled) {
+    gsf_check_draw_rows
+} else {
+    seq_len(gsf_n_draws)
 }
 gsf_approx_started <- proc.time()[[3]]
 for (i in gsf_subject_ids) {
@@ -155,7 +179,7 @@ for (i in gsf_subject_ids) {
                     time / 2 * (gsf_d$nodes + 1), time)
     arm <- gsf_d$subject_arm_index[i]
     study <- gsf_d$subject_study_index[i]
-    for (s in seq_len(gsf_n_draws)) {
+    for (s in gsf_eval_draw_rows) {
         mu <- gsf_x[s, c(paste0("lm_gsf_mu_bsld[", study, "]"),
                         paste0("lm_gsf_mu_", c("ks", "kg", "phi"),
                                "[", arm, "]"))]
@@ -271,14 +295,53 @@ for (i in gsf_subject_ids) {
             }
             gsf_check_seconds <- gsf_check_seconds +
                 proc.time()[[3]] - check_started
+            if (gsf_compare_compiled) {
+                setup_started <- proc.time()[[3]]
+                patient_data <- gsf_patient_data(gsf_d, i)
+                patient_data[names(gsf_program$fixed)] <- gsf_patient_population(
+                    gsf_program$fixed, patient_data, gsf_x[s, ]
+                )
+                if (is.null(gsf_patient_fit)) {
+                    # Bootstrap the fitted-model interface with a single
+                    # fixed-parameter evaluation.
+                    gsf_patient_fit <- gsf_patient_model$sample(
+                        data = patient_data, fixed_param = TRUE, chains = 1,
+                        iter_sampling = 1, init = 0, refresh = 0
+                    )
+                    gsf_patient_fit$init_model_methods()
+                    gsf_compile_seconds <- gsf_compile_seconds +
+                        proc.time()[[3]] - setup_started
+                } else {
+                    gsf_patient_fit$init_model_methods(data = patient_data)
+                    gsf_setup_seconds <- gsf_setup_seconds +
+                        proc.time()[[3]] - setup_started
+                }
+                conditional_error <- abs(
+                    gsf_patient_fit$log_prob(unname(z_original), jacobian = FALSE) -
+                        sum(dnorm(z_original, log = TRUE)) -
+                        gsf_x[s, paste0("log_lik[", i, "]")]
+                )
+                stopifnot(conditional_error < 1e-7)
+                compiled <- gsf_compiled_cell(
+                    gsf_patient_fit, unname(z_original), gsf_log_q,
+                    gsf_quadrature_grids, gsf_quadrature_orders
+                )
+                compiled$conditional_error <- conditional_error
+                compiled$patient <- i
+                compiled$draw_row <- s
+                gsf_compiled_checks[[length(gsf_compiled_checks) + 1L]] <- compiled
+            }
         }
     }
     message("GSF patient ", i, "/", gsf_n_subjects,
             "; accumulated Laplace time ", round(gsf_laplace_seconds), " s")
 }
-stopifnot(max(abs(gsf_conditional_errors[, gsf_subject_ids])) < 1e-7)
+gsf_max_conditional_error <- max(abs(
+    gsf_conditional_errors[gsf_eval_draw_rows, gsf_subject_ids]
+))
+stopifnot(gsf_max_conditional_error < 1e-7)
 
-if (setequal(gsf_subject_ids, seq_len(gsf_n_subjects))) {
+if (!gsf_compare_compiled && setequal(gsf_subject_ids, seq_len(gsf_n_subjects))) {
     likelihood <- exp(sweep(gsf_log_lik_laplace, 2,
                            apply(gsf_log_lik_laplace, 2, max), "-"))
     gsf_loo_laplace <- loo::loo(gsf_log_lik_laplace,
@@ -317,9 +380,49 @@ cat("Total approximation/check/LOO time (seconds):",
 cat("Laplace optimisation/Hessian time (seconds):", gsf_laplace_seconds, "\n")
 cat("Quadrature check time (seconds):", gsf_check_seconds, "\n")
 cat("Max likelihood reconstruction error:",
-    max(abs(gsf_conditional_errors[, gsf_subject_ids])), "\n")
-cat("Max mode gradient:", max(gsf_gradient_max[, gsf_subject_ids]), "\n")
+    gsf_max_conditional_error, "\n")
+cat("Max mode gradient:", max(gsf_gradient_max[gsf_eval_draw_rows, gsf_subject_ids]), "\n")
 cat("Max difference between starting points:",
-    max(gsf_start_gap[, gsf_subject_ids], na.rm = TRUE), "\n")
+    max(gsf_start_gap[gsf_eval_draw_rows, gsf_subject_ids], na.rm = TRUE), "\n")
 # Objects remain in the session. To persist, save gsf_fit with $save_object(),
 # and saveRDS() the matrices, modes, Hessians and timings to scratch.
+
+if (gsf_compare_compiled) {
+    gsf_compiled_checks <- merge(
+        do.call(rbind, gsf_compiled_checks), gsf_quadrature_checks,
+        by = c("patient", "draw_row", "order"), suffixes = c("_stan", "_r")
+    )
+    stopifnot(nrow(gsf_compiled_checks) ==
+                  length(gsf_check_patient_ids) * length(gsf_check_draw_rows) *
+                  length(gsf_quadrature_orders))
+    gsf_compiled_summary <- with(gsf_compiled_checks, c(
+        cells = sum(order == 1),
+        conditional_error = max(conditional_error),
+        density_error = max(density_error),
+        gradient_error = max(gradient_error),
+        stationarity = max(stationarity),
+        laplace_error = max(abs(laplace_stan - laplace_r)),
+        one_node_error = max(abs(log_integral_stan[order == 1] -
+                                     laplace_stan[order == 1])),
+        quadrature_13_error = max(abs(log_integral_stan[order == 13] -
+                                         log_integral_r[order == 13])),
+        quadrature_17_error = max(abs(log_integral_stan[order == 17] -
+                                         log_integral_r[order == 17])),
+        compile_seconds = gsf_compile_seconds,
+        setup_seconds = gsf_setup_seconds,
+        r_laplace_seconds = gsf_laplace_seconds,
+        r_quadrature_seconds = gsf_check_seconds,
+        stan_laplace_seconds = sum(laplace_seconds[order == 1]),
+        stan_quadrature_seconds = sum(quadrature_seconds[order == 1])
+    ))
+    print(gsf_compiled_summary)
+    stopifnot(
+        gsf_compiled_summary[["density_error"]] < 1e-7,
+        gsf_compiled_summary[["gradient_error"]] < 1e-4,
+        gsf_compiled_summary[["stationarity"]] < 0.01,
+        gsf_compiled_summary[["laplace_error"]] < 1e-3,
+        gsf_compiled_summary[["one_node_error"]] < 1e-8,
+        gsf_compiled_summary[["quadrature_13_error"]] < 1e-5,
+        gsf_compiled_summary[["quadrature_17_error"]] < 1e-5
+    )
+}

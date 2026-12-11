@@ -1,0 +1,123 @@
+# Helpers for the opt-in comparison in loo_gsf_prototype.R.
+# This reduction is specific to the non-centred GSF example.
+gsf_patient_program <- function(model) {
+    blocks <- as.list(as.StanModule(model))
+    declarations <- trimws(strsplit(blocks$parameters, "\n")[[1]])
+    declarations <- declarations[nzchar(declarations)]
+    pattern <- "^(vector(?:<[^>]+>)?\\[\\w+\\]|real(?:<[^>]+>)?) (\\w+);$"
+    stopifnot(all(grepl(pattern, declarations, perl = TRUE)))
+    names(declarations) <- sub(pattern, "\\2", declarations, perl = TRUE)
+    latent <- grep("^lm_gsf_eta_tilde_", names(declarations), value = TRUE)
+    stopifnot(
+        identical(latent, paste0("lm_gsf_eta_tilde_", c("bsld", "ks", "kg", "phi"))),
+        all(declarations[latent] == paste0("vector[n_subjects] ", latent, ";")),
+        all(paste0(latent, " ~ std_normal();") %in%
+                trimws(strsplit(blocks$model, "\n")[[1]]))
+    )
+    fixed <- declarations[!names(declarations) %in% latent]
+
+    # A censored patient has zero events and an empty event index.
+    event_count <- "int<lower=1> n_subject_event;"
+    stopifnot(grepl(event_count, blocks$data, fixed = TRUE))
+    data <- sub(event_count, "int<lower=0> n_subject_event;", blocks$data,
+                fixed = TRUE)
+    # Drop hyperparameters of population priors when conditioning on a draw.
+    data <- paste(grep("^\\s*real[^;]* prior_", strsplit(data, "\n")[[1]],
+                       value = TRUE, invert = TRUE), collapse = "\n")
+    block <- function(name, body) paste0(name, " {\n", paste(body, collapse = "\n"), "\n}")
+    code <- paste(
+        block("functions", blocks$functions),
+        block("data", c(data, fixed)),
+        block("transformed data", blocks$transformed_data),
+        block("parameters", declarations[latent]),
+        block("transformed parameters", blocks$transformed_parameters),
+        block("model", c("target += log_lik[1];",
+                         paste0("target += std_normal_lpdf(", latent, ");"))),
+        sep = "\n"
+    )
+    list(code = code, fixed = fixed)
+}
+
+gsf_patient_data <- function(d, i) {
+    rows <- which(d$subject_tumour_index == i)
+    obs <- which(rows %in% d$subject_tumour_index_obs)
+    cens <- which(rows %in% d$subject_tumour_index_cens)
+    stopifnot(length(obs) > 0)
+    d$n_subjects <- 1L
+    d$subject_arm_index <- d$subject_arm_index[i]
+    d$subject_study_index <- d$subject_study_index[i]
+    d$subject_event_index <- if (i %in% d$subject_event_index) 1L else integer()
+    d$n_subject_event <- length(d$subject_event_index)
+    d$event_times <- d$event_times[i]
+    d$os_cov_design <- d$os_cov_design[i, , drop = FALSE]
+    d$tumour_value <- d$tumour_value[rows]
+    d$tumour_time <- d$tumour_time[rows]
+    d$n_tumour_all <- length(rows)
+    d$n_tumour_obs <- length(obs)
+    d$n_tumour_cens <- length(cens)
+    d$subject_tumour_index <- rep(1L, length(rows))
+    d$subject_tumour_index_obs <- obs
+    d$subject_tumour_index_cens <- cens
+    for (group in c("all", "obs", "cens")) {
+        count <- d[[paste0("n_tumour_", group)]]
+        suffix <- paste0("_mat_inds_", group, "_y")
+        d[[paste0("n", suffix)]] <- c(count, count, 2L)
+        d[[paste0("w", suffix)]] <- rep(1, count)
+        d[[paste0("v", suffix)]] <- seq_len(count)
+        d[[paste0("u", suffix)]] <- c(1L, count + 1L)
+    }
+    d
+}
+
+gsf_patient_population <- function(fixed, d, draw) {
+    lapply(fixed, function(declaration) {
+        name <- sub("^.* (\\w+);$", "\\1", declaration)
+        if (startsWith(declaration, "real")) {
+            return(unname(draw[[name]]))
+        }
+        size <- sub("^.*\\[(\\w+)\\].*$", "\\1", declaration)
+        # Preserve one-element vectors when CmdStanR serialises the data.
+        array(unname(draw[paste0(name, "[", seq_len(d[[size]]), "]")]))
+    })
+}
+
+gsf_compiled_cell <- function(fit, z_original, log_q_r, grids, orders) {
+    log_prob <- fit$log_prob
+    grad_log_prob <- fit$grad_log_prob
+    log_q <- function(z) log_prob(z, jacobian = FALSE)
+    grad_q <- function(z) as.numeric(grad_log_prob(z, jacobian = FALSE))
+    started <- proc.time()[[3]]
+    fits <- lapply(list(z_original, rep(0, 4)), function(start) {
+        optim(start, function(z) -log_q(z), function(z) -grad_q(z),
+              method = "BFGS", control = list(reltol = 1e-12, maxit = 300))
+    })
+    valid <- Filter(function(f) f$convergence == 0 && is.finite(f$value), fits)
+    stopifnot(length(valid) > 0)
+    mode <- valid[[which.min(vapply(valid, `[[`, 0, "value"))]]$par
+    hessian <- optimHess(mode, function(z) -log_q(z), function(z) -grad_q(z))
+    chol_h <- chol(hessian)
+    laplace <- log_q(mode) + 2 * log(2 * pi) - sum(log(diag(chol_h)))
+    laplace_seconds <- proc.time()[[3]] - started
+
+    probes <- rbind(z_original, rep(0, 4), mode, mode + c(0.3, -0.2, 0.1, 0.4))
+    density_error <- max(abs(apply(probes, 1, log_q) - log_q_r(probes)))
+    gradient_error <- max(apply(probes, 1, function(z) {
+        max(abs(grad_q(z) - numDeriv::grad(log_q_r, z)))
+    }))
+    stationarity <- max(abs(grad_q(mode)))
+
+    started <- proc.time()[[3]]
+    transform <- backsolve(chol_h, diag(4))
+    integrals <- vapply(grids, function(grid) {
+        z <- sweep(grid$nodes %*% t(transform), 2, mode, "+")
+        log_q_nodes <- vapply(seq_len(nrow(z)), function(j) log_q(z[j, ]), 0)
+        -sum(log(diag(chol_h))) +
+            gsf_log_sum_exp(grid$log_weights + log_q_nodes - grid$log_normal)
+    }, 0)
+    data.frame(
+        order = orders, log_integral = integrals, laplace = laplace,
+        density_error = density_error, gradient_error = gradient_error,
+        stationarity = stationarity, laplace_seconds = laplace_seconds,
+        quadrature_seconds = proc.time()[[3]] - started
+    )
+}
