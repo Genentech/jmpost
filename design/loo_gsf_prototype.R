@@ -419,9 +419,14 @@ if (gsf_compare_compiled) {
         r_laplace_seconds = gsf_laplace_seconds,
         r_quadrature_seconds = gsf_check_seconds,
         stan_laplace_seconds = sum(laplace_seconds[order == 1]),
-        stan_quadrature_seconds = sum(quadrature_seconds[order == 1])
+        stan_quadrature_seconds = sum(quadrature_seconds)
     ))
     print(gsf_compiled_summary)
+    gsf_quadrature_profile <- aggregate(
+        cbind(node_seconds, density_seconds, sum_seconds, quadrature_seconds) ~
+            order, data = gsf_compiled_checks, FUN = sum
+    )
+    print(gsf_quadrature_profile)
     stopifnot(
         gsf_compiled_summary[["density_error"]] < 1e-7,
         gsf_compiled_summary[["gradient_error"]] < 1e-4,

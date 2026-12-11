@@ -133,23 +133,35 @@ gsf_compiled_cell <- function(fit, z_original, log_q_r, grids, orders,
     }))
     stationarity <- max(abs(grad_q(mode)))
 
-    started <- proc.time()[[3]]
+    setup_started <- as.numeric(Sys.time())
     transform <- backsolve(chol_h, diag(4))
-    integrals <- vapply(grids, function(grid) {
+    log_det <- sum(log(diag(chol_h)))
+    setup_seconds <- as.numeric(Sys.time()) - setup_started
+    timings <- lapply(grids, function(grid) {
+        started <- as.numeric(Sys.time())
         z <- sweep(grid$nodes %*% t(transform), 2, mode, "+")
+        nodes_ready <- as.numeric(Sys.time())
         log_q_nodes <- if (is.null(batch_log_q)) {
             vapply(seq_len(nrow(z)), function(j) log_q(z[j, ]), 0)
         } else {
             batch_log_q(z)
         }
-        -sum(log(diag(chol_h))) +
+        density_ready <- as.numeric(Sys.time())
+        log_integral <- -log_det +
             gsf_log_sum_exp(grid$log_weights + log_q_nodes - grid$log_normal)
-    }, 0)
+        c(log_integral = log_integral,
+          node_seconds = nodes_ready - started,
+          density_seconds = density_ready - nodes_ready,
+          sum_seconds = as.numeric(Sys.time()) - density_ready)
+    })
+    timings <- as.data.frame(do.call(rbind, timings))
+    timings$node_seconds[1] <- timings$node_seconds[1] + setup_seconds
     data.frame(
-        order = orders, log_integral = integrals, laplace = laplace,
+        order = orders, timings, laplace = laplace,
         density_error = density_error, batch_error = batch_error,
         gradient_error = gradient_error,
         stationarity = stationarity, laplace_seconds = laplace_seconds,
-        quadrature_seconds = proc.time()[[3]] - started
+        quadrature_seconds = rowSums(timings[c("node_seconds", "density_seconds",
+                                               "sum_seconds")])
     )
 }

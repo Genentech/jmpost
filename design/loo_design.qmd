@@ -642,3 +642,28 @@ Batching and using the double-precision density together reduced the
 quadrature time from 65.7 s to 23.1 s, a 2.8-fold speedup over scalar
 CmdStanR on this workload. The vectorised R reference remained about
 4.9 times faster than batched Stan for quadrature alone.
+
+#### Quadrature timing profile
+
+The compiled benchmark reports `gsf_quadrature_profile` by quadrature order.
+Node construction includes the adaptive transform, counted once per cell.
+Density timing covers the Rcpp call, which receives a matrix and returns the
+log densities. The weighted sum includes the log weights, normal-density
+correction and log-sum-exp. These timings exclude compilation, data rebinding,
+optimisation, Hessians and the validation probes.
+
+| Nodes per dimension | Node construction | Batched density call | Weighted sum | Total |
+|--:|--:|--:|--:|--:|
+| 1 | 0.004 s | 0.002 s | 0.001 s | 0.007 s |
+| 13 | 0.057 s | 11.569 s | 0.019 s | 11.646 s |
+| 17 | 0.193 s | 34.078 s | 0.234 s | 34.505 s |
+| All | 0.255 s | 45.649 s | 0.254 s | 46.158 s |
+
+The batched call accounted for 98.9% of measured quadrature time across
+the same 64 cells. Node construction and aggregation together took 0.51 s,
+which bounds the gain from removing that R work to about 1.1% in this run.
+The vectorised R reference took 10.29 s in the same run. Absolute times
+were higher for both paths than in the previous benchmark. All 192 log
+integrals exactly matched the earlier batched run. The phase timings
+identify the density call as the bottleneck but do not distinguish work
+inside the generated Stan model from the Rcpp wrapper.
