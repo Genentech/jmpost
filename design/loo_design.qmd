@@ -701,3 +701,51 @@ the preceding run. The timers themselves add work, especially to short
 sections called once per node, so these shares describe the instrumented
 run. This breakdown points to the survival path, particularly DSLD and
 empty event-hazard evaluations, as the main place to look for savings.
+
+### Laplace-only GSF benchmark without model rebinding
+
+With the fitted example in memory, run from the repository root:
+
+```{r gsf-fast-laplace, eval=FALSE}
+source("design/loo_gsf_laplace.R")
+kernel <- gsf_compile_laplace()
+result <- gsf_fast_laplace(gsf_fit, gsf_joint_data, kernel)
+result$seconds
+result$loo
+# Reuse the same compiled function for all 1,000 retained draws per chain.
+all_draws <- gsf_fast_laplace(gsf_fit, gsf_joint_data, kernel, per_chain = 1000)
+```
+
+The [R driver](loo_gsf_laplace.R) passes all selected population draws and
+sampled latent effects for a patient to one [Rcpp function](loo_gsf_laplace.cpp).
+The compiled function uses Stan Math reverse-mode gradients, the same BFGS
+routine used by R's `optim()`, and central differences of gradients for the
+four-dimensional Hessian. Both the sampled effects and zero serve as starts.
+The Cholesky factor supplies the Laplace log determinant. Each run also checks
+the reconstructed conditional likelihood against the original fit at every
+sampled latent vector and checks stationarity of the selected modes.
+
+This prototype implements the non-centred additive-error GSF/Weibull-PH/DSLD
+density directly in C++ and uses CmdStanR's internal compilation helper. It
+therefore requires a separate parity check if the fitted likelihood changes.
+For example, this fit's rendered Stan code passes zero as the epsilon of
+`safe_inv_logit` for the GSF fraction. The driver checks that convention.
+The fit had no below-quantification measurements.
+
+On the saved four-chain fit, compiling the kernel once took 10.03 s. Both
+serial calculations below then ran in the same R session. Times start with
+the fitted object in memory and include draw selection, all patient integrals,
+the conditional likelihood checks, relative efficiency and PSIS.
+
+| Draws × patients | Preparation | Patient loop | PSIS | Total | elpd | LOOIC | Flagged patients |
+|--:|--:|--:|--:|--:|--:|--:|--:|
+| 400 × 100 | 0.520 s | 4.884 s | 0.033 s | 5.437 s | -2241.9 | 4483.8 | 2 |
+| 4,000 × 100 | 0.059 s | 48.392 s | 0.293 s | 48.744 s | -2241.7 | 4483.4 | 0 |
+
+The second call reused the fitted object's draw cache. Across the 400,000
+cells the maximum absolute discrepancy against the fitted conditional
+log likelihood was 5.2 × 10⁻¹³ or less, and the maximum absolute mode-gradient
+component was 0.000263 or less. On the 64 reference cells the largest
+difference from the generated Stan model's Laplace log integral was
+2.6 × 10⁻⁸ or less. These comparisons check implementation agreement;
+the higher-order quadrature checks above quantify Laplace approximation error.
