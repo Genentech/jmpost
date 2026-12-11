@@ -142,12 +142,14 @@ if (gsf_compare_compiled) {
     source("design/loo_gsf_cmdstanr.R")
     gsf_compiled_checks <- list()
     gsf_compile_started <- proc.time()[[3]]
-    gsf_program <- gsf_patient_program(gsf_model)
+    gsf_profile_density <- isTRUE(get0("gsf_profile_density"))
+    gsf_program <- gsf_patient_program(gsf_model, gsf_profile_density)
     gsf_patient_model <- compileStanModel(StanModule(gsf_program$code))
     gsf_compile_seconds <- proc.time()[[3]] - gsf_compile_started
     gsf_patient_fit <- NULL
     gsf_batch_log_q <- NULL
     gsf_batch_quadrature <- isTRUE(get0("gsf_batch_quadrature", ifnotfound = TRUE))
+    stopifnot(!gsf_profile_density || gsf_batch_quadrature)
     gsf_setup_seconds <- 0
     # The compiled path checks the same deterministic patient/draw subset.
     gsf_subject_ids <- gsf_check_patient_ids
@@ -311,7 +313,9 @@ for (i in gsf_subject_ids) {
                         iter_sampling = 1, init = 0, refresh = 0
                     )
                     if (gsf_batch_quadrature) {
-                        gsf_batch_log_q <- gsf_init_batch_methods(gsf_patient_fit)
+                        gsf_batch_log_q <- gsf_init_batch_methods(
+                            gsf_patient_fit, gsf_profile_density
+                        )
                     } else {
                         gsf_patient_fit$init_model_methods()
                     }
@@ -441,4 +445,23 @@ if (gsf_compare_compiled && gsf_batch_quadrature) {
     gsf_batch_error <- max(gsf_compiled_checks$batch_error)
     cat("Max batched vs scalar log density difference:", gsf_batch_error, "\n")
     stopifnot(gsf_batch_error < 1e-7)
+}
+if (gsf_compare_compiled && gsf_profile_density) {
+    gsf_density_profile <- with(gsf_compiled_checks, {
+        # Baseline hazard and DSLD link timings are nested inside survival
+        # integration and event hazard. Keep them out of this top-level sum.
+        top_level <- c(
+            trajectory = sum(trajectory),
+            observations = sum(observations),
+            below_quantification = sum(below_quantification),
+            survival_integral = sum(survival_integral),
+            event_hazard = sum(event_hazard)
+        )
+        c(top_level,
+          other_stan = sum(stan_seconds) - sum(top_level),
+          rcpp_wrapper = sum(wrapper_seconds),
+          baseline_hazard_nested = sum(baseline_hazard),
+          link_contribution_nested = sum(link_contribution))
+    })
+    print(gsf_density_profile)
 }

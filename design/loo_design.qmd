@@ -667,3 +667,37 @@ were higher for both paths than in the previous benchmark. All 192 log
 integrals exactly matched the earlier batched run. The phase timings
 identify the density call as the bottleneck but do not distinguish work
 inside the generated Stan model from the Rcpp wrapper.
+
+#### Inside the batched density call
+
+Set `gsf_profile_density <- TRUE` alongside `gsf_compare_compiled <- TRUE`
+to build a separately instrumented patient model. Rcpp times the call to
+Stan's `log_prob()` for each node. The remainder of the elapsed batch time
+includes copying node coordinates, storing results, interrupt checks and
+collecting the profile. Stan `profile` statements time the trajectory,
+observation density, survival integral and event term, with separate nested
+timers for the baseline hazard and the DSLD link. The residual Stan time
+includes the random-effect transformations, data indexing, constraints,
+prior, and profiling overhead outside those blocks.
+
+| Section | Seconds | Share of batched density time |
+|:--|--:|--:|
+| Survival integral | 18.23 | 36.7% |
+| Event hazard | 8.70 | 17.5% |
+| Tumour trajectory at assessment times | 5.11 | 10.3% |
+| Observation density | 3.08 | 6.2% |
+| Other Stan work and profiling overhead | 13.76 | 27.7% |
+| Rcpp wrapper and profiling collection | 0.79 | 1.6% |
+| Total | 49.67 | 100% |
+
+Within the two survival sections, the DSLD link accounted for 12.41 s
+(25.0% of total density time) and baseline hazard evaluation for 1.75 s
+(3.5%). The event-hazard section spent 1.55 s on the 24 right-censored
+cells, where the generated model still calls the hazard function with an
+empty event index. No below-quantification measurements occurred.
+
+All 192 instrumented log integrals and the Laplace values exactly matched
+the preceding run. The timers themselves add work, especially to short
+sections called once per node, so these shares describe the instrumented
+run. This breakdown points to the survival path, particularly DSLD and
+empty event-hazard evaluations, as the main place to look for savings.
