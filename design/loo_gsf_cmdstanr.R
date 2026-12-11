@@ -1,19 +1,25 @@
 # Helpers for the opt-in comparison in loo_gsf_prototype.R.
-# This reduction is specific to the non-centred GSF example.
-gsf_patient_program <- function(model, profile_density = FALSE, draw_arguments = FALSE) {
+# The default reduction uses non-centred GSF effects. Other prototypes supply
+# their patient-local declarations by name and their conditional Stan prior.
+gsf_patient_program <- function(model, profile_density = FALSE, draw_arguments = FALSE,
+                                latent = NULL, conditional_prior = NULL) {
     blocks <- as.list(as.StanModule(model))
     declarations <- trimws(strsplit(blocks$parameters, "\n")[[1]])
     declarations <- declarations[nzchar(declarations)]
     pattern <- "^(vector(?:<[^>]+>)?\\[\\w+\\]|real(?:<[^>]+>)?) (\\w+);$"
     stopifnot(all(grepl(pattern, declarations, perl = TRUE)))
     names(declarations) <- sub(pattern, "\\2", declarations, perl = TRUE)
-    latent <- grep("^lm_gsf_eta_tilde_", names(declarations), value = TRUE)
-    stopifnot(
-        identical(latent, paste0("lm_gsf_eta_tilde_", c("bsld", "ks", "kg", "phi"))),
-        all(declarations[latent] == paste0("vector[n_subjects] ", latent, ";")),
-        all(paste0(latent, " ~ std_normal();") %in%
-                trimws(strsplit(blocks$model, "\n")[[1]]))
-    )
+    if (is.null(latent)) {
+        latent <- grep("^lm_gsf_eta_tilde_", names(declarations), value = TRUE)
+        stopifnot(
+            identical(latent, paste0("lm_gsf_eta_tilde_", c("bsld", "ks", "kg", "phi"))),
+            all(declarations[latent] == paste0("vector[n_subjects] ", latent, ";")),
+            all(paste0(latent, " ~ std_normal();") %in%
+                    trimws(strsplit(blocks$model, "\n")[[1]]))
+        )
+        conditional_prior <- paste0("target += std_normal_lpdf(", latent, ");")
+    }
+    stopifnot(all(latent %in% names(declarations)), length(conditional_prior) > 0)
     fixed <- declarations[!names(declarations) %in% latent]
 
     # A censored patient has zero events and an empty event index.
@@ -36,7 +42,7 @@ gsf_patient_program <- function(model, profile_density = FALSE, draw_arguments =
         block("parameters", c(declarations[latent], fixed_args)),
         block("transformed parameters", blocks$transformed_parameters),
         block("model", c("target += log_lik[1];",
-                         paste0("target += std_normal_lpdf(", latent, ");"))),
+                         conditional_prior)),
         sep = "\n"
     )
     if (profile_density) code <- gsf_profile_stan(code)

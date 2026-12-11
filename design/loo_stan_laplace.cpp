@@ -17,12 +17,22 @@ struct ConditionalTarget {
         full.head(latent.size()) = latent;
         full.tail(full.size() - latent.size()) =
             parameters.tail(full.size() - latent.size()).template cast<T>();
-        return -model.log_prob<false, false>(full, nullptr);
+        // Fixed coordinates have plain declarations, so only latent transforms
+        // contribute a Jacobian (zero for the unconstrained GSF effects).
+        return -model.log_prob<false, true>(full, nullptr);
     }
 };
 
 static double objective(int n, double* z, void* data) {
-    return (*static_cast<ConditionalTarget*>(data))(VectorXd(Eigen::Map<VectorXd>(z, n)));
+    // BFGS can try extreme unconstrained coordinates during its line search.
+    // Mark an invalid trial as uphill so vmmin backtracks to a finite point.
+    try {
+        double value = (*static_cast<ConditionalTarget*>(data))(
+            VectorXd(Eigen::Map<VectorXd>(z, n)));
+        return std::isfinite(value) ? value : R_PosInf;
+    } catch (const std::domain_error&) {
+        return R_PosInf;
+    }
 }
 
 static void derivative(int n, double* z, double* gradient, void* data) {
@@ -57,10 +67,11 @@ Rcpp::NumericMatrix stan_patient_laplace(std::string data_file,
         double best = R_PosInf;
         for (int start = 0; start < 2; ++start) {
             VectorXd z = start ? VectorXd::Zero(n) : original;
+            if (!std::isfinite(objective(n, z.data(), &cell))) continue;
             int fn, gr, fail;
             double value;
             vmmin(n, z.data(), &value, objective, derivative, 300, 0, mask.data(),
-                  R_NegInf, 1e-12, 10, &cell, &fn, &gr, &fail);
+                  R_NegInf, 1e-14, 10, &cell, &fn, &gr, &fail);
             if (!fail && value < best) {
                 mode = z;
                 best = value;

@@ -14,11 +14,9 @@
 ## Proposed package implementation
 
 The generated-Stan prototype completed 400 draws × 100 patients in 29 seconds
-and 4,000 × 100 in 4 min 37 s after compilation. The next prototype should
-test extensibility: run the [custom covariate model](../vignettes/custom-cov-model.qmd)
-and its custom DSLD link through the same C++ adapter. Its positive, centred
-patient effects and covariate-dependent priors exercise assumptions the
-non-centred GSF benchmark could not test.
+and 4,000 × 100 in 4 min 37 s after compilation. The [custom covariate prototype](#custom-covariate-model-with-centred-patient-effects)
+also exercises positive centred effects, covariate-dependent priors and a
+user-defined DSLD link with the shared adapter.
 
 1. **Define the patient contribution.** For each population draw, integrate
    the patient's joint longitudinal and survival likelihood times the
@@ -53,11 +51,11 @@ non-centred GSF benchmark could not test.
    for centred effects, covariates and link composition. Include censored
    observations and a patient without an event.
 
-**Decision point.** If the custom vignette passes with the same adapter and
-no duplicated Stan density, proceed to package implementation. If it needs
-special-case code, refine the extension contract first. The current timings
-support deferring further speed work until a representative model exceeds
-the intended runtime.
+**Decision point.** Proceed to the package extension contract. In particular,
+the conditional prior must be identifiable before module composition adds
+the observation likelihood. The custom example passes with its original Stan
+prior fragment and the shared adapter. Further speed work can wait until a
+representative model exceeds the intended runtime.
 
 ## The problem
 
@@ -844,3 +842,50 @@ LOOIC 4483.4 (SE 179.7). All 100 patients had Pareto-$k$ below 0.7.
 Patient 30 had the maximum, 0.677, and patient 56 had 0.496. The largest
 conditional log-density discrepancy across all 400,000 cells was
 $1.85 \times 10^{-13}$.
+
+### Custom covariate model with centred patient effects
+
+The [Wang prototype](loo_custom_cov_laplace.R) uses the model, data and
+custom DSLD link from the [covariate vignette](../vignettes/custom-cov-model.qmd).
+From the repository root, with the vignette's custom R methods and fit loaded:
+
+```{r wang-laplace, eval=FALSE}
+source("design/loo_custom_cov_laplace.R")
+compiled <- compile_wang_laplace(model)
+result <- wang_stan_laplace(fit, joint_data, compiled, per_chain = 400L)
+result$loo
+```
+
+The extension identifies three patient-local parameters, reuses the
+Stan source fragment's `model` block (here, precisely the three
+conditional priors), and selects one row from each fitted baseline and
+growth design matrix. The shared C++ adapter requests Stan's parameter
+Jacobian. It integrates on log baseline, log shrinkage and log growth, while
+the plain population coordinates contribute zero Jacobian. As an independent
+check, the prior plus Jacobian on this scale equals three normal log densities,
+with locations computed from the fitted design rows. The driver checks their
+sum plus the full fit's patient `log_lik` at every sampled patient vector.
+
+With the vignette's simulation seed 7294, we fitted four chains (Stan seed
+7295, 400 warm-up and 400 retained iterations per chain, `adapt_delta = 0.95`,
+18 significant figures). There were no divergences or maximum-treedepth hits.
+The vignette includes all 350 scheduled assessments, including 95 after the
+recorded survival follow-up. The reported LOOIC describes that example dataset.
+
+| Draws × patients | Compilation | Serial Laplace, validation and PSIS | elpd (SE) | LOOIC (SE) | Maximum Pareto-$k$ |
+|--:|--:|--:|--:|--:|--:|
+| 1,600 × 50 | 38.1 s | 67.0 s | −1015.6 (12.4) | 2031.1 (24.8) | 0.394 |
+
+All 80,000 conditional targets agreed within $7.2 \times 10^{-14}$.
+All selected modes had positive-definite Hessians and maximum absolute
+gradient component below 0.000101. These checks establish agreement on
+the integrand. Quadrature or patient-out refits would be needed to assess
+the integration or PSIS approximation independently.
+
+Two edge cases mattered. Eleven patients had no event. In a separate refit,
+a threshold of 20 censored 65 tumour measurements. The same compiled
+kernel passed the density check on 50 draws × 50 patients (maximum error
+$4.0 \times 10^{-14}$). BFGS needed to backtrack when a trial point made
+Stan's observation CDF undefined. The adapter rejects such trial points
+during line search and still checks the final mode and Hessian. A GSF
+regression run on 32 draws × 100 patients also passed its density check.
