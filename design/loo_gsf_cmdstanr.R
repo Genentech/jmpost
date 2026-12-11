@@ -1,6 +1,6 @@
 # Helpers for the opt-in comparison in loo_gsf_prototype.R.
 # This reduction is specific to the non-centred GSF example.
-gsf_patient_program <- function(model, profile_density = FALSE) {
+gsf_patient_program <- function(model, profile_density = FALSE, draw_arguments = FALSE) {
     blocks <- as.list(as.StanModule(model))
     declarations <- trimws(strsplit(blocks$parameters, "\n")[[1]])
     declarations <- declarations[nzchar(declarations)]
@@ -25,11 +25,15 @@ gsf_patient_program <- function(model, profile_density = FALSE) {
     data <- paste(grep("^\\s*real[^;]* prior_", strsplit(data, "\n")[[1]],
                        value = TRUE, invert = TRUE), collapse = "\n")
     block <- function(name, body) paste0(name, " {\n", paste(body, collapse = "\n"), "\n}")
+    # With draw arguments the adapter supplies population values on their
+    # fitted scale and optimises only the leading latent coordinates.
+    fixed_data <- if (!draw_arguments) fixed
+    fixed_args <- if (draw_arguments) sub("<[^>]+>", "", fixed)
     code <- paste(
         block("functions", blocks$functions),
-        block("data", c(data, fixed)),
+        block("data", c(data, fixed_data)),
         block("transformed data", blocks$transformed_data),
-        block("parameters", declarations[latent]),
+        block("parameters", c(declarations[latent], fixed_args)),
         block("transformed parameters", blocks$transformed_parameters),
         block("model", c("target += log_lik[1];",
                          paste0("target += std_normal_lpdf(", latent, ");"))),

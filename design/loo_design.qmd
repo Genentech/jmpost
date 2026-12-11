@@ -749,3 +749,42 @@ component was 0.000263 or less. On the 64 reference cells the largest
 difference from the generated Stan model's Laplace log integral was
 2.6 × 10⁻⁸ or less. These comparisons check implementation agreement;
 the higher-order quadrature checks above quantify Laplace approximation error.
+
+### Laplace from the generated Stan likelihood
+
+The [Stan-based driver](loo_stan_laplace.R) uses the same one-patient Stan
+reduction as the CmdStanR comparison. It retains the fitted likelihood blocks,
+drops the population priors, and adds the normalised latent-effect prior. The
+reduction puts the patient effects first in the parameter vector, followed by
+the population parameters supplied on their fitted scale. The
+[C++ adapter](loo_stan_laplace.cpp) takes a fixed posterior draw for those
+trailing coordinates and optimises only the leading coordinates. It builds a
+Stan model object once per patient and uses it for all draws. One compilation
+covers the whole cohort and subsequent runs in the session.
+
+Stan Math supplies the gradient for both BFGS starts and, by default, a
+forward-over-reverse autodiff Hessian at the selected mode. The adapter
+contains the optimisation and Laplace calculation. All trajectory, survival,
+censoring and association formulas come from Stan. The R-side patient data
+and latent-parameter selection still use the non-centred GSF example's
+reduction.
+
+```{r gsf-generated-laplace, eval=FALSE}
+source("design/loo_stan_laplace.R")
+compiled <- compile_patient_laplace(gsf_model)
+result <- gsf_stan_laplace(gsf_fit, gsf_joint_data, compiled)
+result$seconds
+result$loo
+# Same compiled code, differencing Stan gradients for the Hessian.
+fd <- gsf_stan_laplace(gsf_fit, gsf_joint_data, compiled, ad_hessian = FALSE)
+```
+
+On the saved fit, compilation took 45.69 s. For the same 400 draws and
+100 patients, the direct autodiff Hessian path took 28.82 s, including
+draw preparation, two-start BFGS, validation and PSIS. The finite-difference
+path took 28.90 s in the same session. Both returned elpd −2241.9 and LOOIC
+4483.8, with two flagged patients. Across the 40,000 cells, the largest
+difference in Laplace log integrals between Hessian methods was 7.74 × 10⁻⁶.
+At the sampled effects the maximum absolute difference from the fitted
+log likelihood plus the normalised prior was 1.36 × 10⁻¹³. These are single
+serial timings. Only the handwritten kernel was benchmarked at all 4,000 draws.
