@@ -20,9 +20,22 @@ user-defined DSLD link with the shared adapter.
 
 1. **Define the patient contribution.** For each population draw, integrate
    the patient's joint longitudinal and survival likelihood times the
-   normalised conditional density of their effects. Give model authors a
-   declaration of patient-local parameters, their indexing and their joint
-   conditional prior. Reuse that Stan prior in fitting and marginalisation.
+   normalised conditional density of their effects. Add an opt-in
+   `patient_effects` argument to the model constructor. For Wang,
+   `patient_effects = c("baseline_idv", "shrinkage_idv", "growth_idv")`
+   declares which subject-indexed parameters to integrate jointly. By default,
+   opting in declares that the author-supplied Stan module’s entire `model`
+   block is their conditional prior. Retain that block **before composition**
+   adds the observation likelihood. Wang can then use its existing three
+   lognormal statements and its existing `prior_init_only()` declarations.
+
+   If the author’s block mixes priors with other contributions, allow
+   `patient_prior = StanModule("wang-patient-prior.stan")` alongside
+   `patient_effects`. The author moves the joint conditional prior into that
+   module. Merge it once for fitting and reuse it once alongside the
+   one-patient likelihood for Laplace. In both forms, the named effects
+   determine the integration coordinates and their declarations supply the
+   dimensions and constraints.
    Retain draw-dependent normalising constants and include the Jacobian exactly
    once when integrating constrained effects on Stan's unconstrained scale.
    Shared arm or study effects stay fixed at the draw. Report an unsupported
@@ -48,7 +61,8 @@ user-defined DSLD link with the shared adapter.
    sampled effects against the fitted Stan `log_lik`; check the prior and
    Jacobian separately. Use the one-effect random-slope example for a
    quadrature reference, GSF for a timing regression, and the custom vignette
-   for centred effects, covariates and link composition. Include censored
+   for centred effects, covariates and link composition. Verify that Wang
+   gives the same patient density under both prior specifications. Include censored
    observations and a patient without an event.
 
 **Decision point.** Proceed to the package extension contract. In particular,
