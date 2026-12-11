@@ -54,17 +54,25 @@ user-defined DSLD link with the shared adapter.
 
    This completes the contribution definition and capture, not the numerical
    integration. Patient-by-patient factorization is an author contract; the
-   package does not generally infer it from arbitrary Stan code. Generating
-   the one-patient program, applying the Jacobian in its evaluator, and
-   reporting runtime unsupported cases remain for the later implementation
-   steps.
-2. **Generate the one-patient Stan program from the composed model.** Reuse
-   the fitted likelihood blocks, resolved links and their coefficients.
-   Custom links that contribute through the existing link interface need no
-   Laplace method. Slice the fitted Stan data by patient, preserving factor
-   levels, design columns and arm/study indices. Let extensions declare how
-   to slice additional subject or observation data. Replace the prototype's
-   GSF parameter-name matching with the declarations from step 1.
+   package does not generally infer it from arbitrary Stan code. Applying the
+   Jacobian in the evaluator and reporting runtime unsupported cases remain
+   for later steps.
+2. **Generate the one-patient Stan program from the composed model — complete.**
+   `patient_stan_program()` reuses the fitted likelihood blocks, resolved links
+   and their coefficients. It uses the declared `patient_effects` to retain
+   only the integration coordinates as parameters and supplies the other
+   sampled parameters as fixed data. Custom links that contribute through the
+   existing link interface need no Laplace method. `patient_stan_data()` slices
+   survival and longitudinal data by patient while preserving arm/study
+   indices and design columns; `patient_data_slices()` lets extensions declare
+   additional subject- or observation-indexed data. The patient reduction also
+   permits a censored patient with no event. Unsupported parameter declaration
+   forms fail explicitly rather than being silently reduced.
+
+   Stan syntax and focused behavior are covered in
+   [`test-patient_stan.R`](../tests/testthat/test-patient_stan.R), including
+   composed DSLD links, centred effects, auxiliary prior parameters, explicit
+   patient priors, and patient data slicing.
 3. **Package the compiled adapter.** Cache by rendered Stan code, adapter
    version and toolchain. Bind each patient's data once, pass all selected
    draws through that instance, and optimise only the patient effects. Keep
@@ -82,10 +90,10 @@ user-defined DSLD link with the shared adapter.
    gives the same patient density under both prior specifications. Include censored
    observations and a patient without an event.
 
-**Decision point.** Proceed to the package extension contract. In particular,
-the conditional prior must be identifiable before module composition adds
-the observation likelihood. The custom example passes with its original Stan
-prior fragment and the shared adapter. Further speed work can wait until a
+**Decision point.** The conditional prior is captured before the shared
+likelihood is composed, and the one-patient program and data-slicing contract
+are implemented. The custom example passes with its original Stan prior
+fragment and the shared adapter. Further speed work can wait until a
 representative model exceeds the intended runtime.
 
 ## The problem
