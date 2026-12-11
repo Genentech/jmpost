@@ -36,6 +36,42 @@ test_that("patient programs retain extra prior parameters as fixed data", {
     )
 })
 
+test_that("patient programs accept population draws as fixed arguments", {
+    model <- JointModel(
+        longitudinal = LongitudinalRandomSlope(),
+        patient_effects = "lm_rs_ind_rnd_slope"
+    )
+    program <- patient_stan_program(model, draw_arguments = TRUE)
+    blocks <- as.list(program$stan)
+
+    expect_stan_syntax(program$stan)
+    expect_equal(program$patient_effects, "lm_rs_ind_rnd_slope")
+    expect_match(
+        paste(blocks$parameters, collapse = "\n"),
+        "lm_rs_slope_mu",
+        fixed = TRUE
+    )
+    expect_false(
+        grepl(
+            " lm_rs_slope_mu;",
+            paste(blocks$data, collapse = "\n"),
+            fixed = TRUE
+        )
+    )
+    expect_lt(
+        regexpr(
+            "lm_rs_ind_rnd_slope",
+            paste(blocks$parameters, collapse = "\n"),
+            fixed = TRUE
+        ),
+        regexpr(
+            "lm_rs_slope_mu",
+            paste(blocks$parameters, collapse = "\n"),
+            fixed = TRUE
+        )
+    )
+})
+
 test_that("patient programs preserve centred effect declarations", {
     effects <- c(
         "lm_gsf_psi_bsld",

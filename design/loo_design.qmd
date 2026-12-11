@@ -73,8 +73,8 @@ user-defined DSLD link with the shared adapter.
    [`test-patient_stan.R`](../tests/testthat/test-patient_stan.R), including
    composed DSLD links, centred effects, auxiliary prior parameters, explicit
    patient priors, and patient data slicing.
-3. **Package the compiled adapter.** Cache by rendered Stan code, adapter
-   version and toolchain. Bind each patient's data once, pass all selected
+3. **Package the compiled adapter — complete.** Cache by rendered Stan code,
+   adapter version and toolchain. Bind each patient's data once, pass all selected
    draws through that instance, and optimise only the patient effects. Keep
    Stan's autodiff gradient and Hessian. Report patient and draw identifiers
    for convergence, stationarity or positive-curvature failures.

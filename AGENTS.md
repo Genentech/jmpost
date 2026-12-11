@@ -123,6 +123,8 @@ Notes:
 - `vignettes/quickstart.qmd` covers normal fitting; `statistical-specification.qmd`
   explains the model; `extending-jmpost.qmd` and the custom-model vignettes
   cover extension points.
+- In Quarto vignettes, use `$...$` for inline mathematics and `$$...$$` for
+  display equations.
 - Keep examples lightweight. Sampling or compilation examples that are not
   appropriate for routine checks should remain guarded (for example with
   `\dontrun{}` in roxygen examples).

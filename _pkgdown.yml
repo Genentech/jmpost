@@ -242,6 +242,7 @@ articles:
     navbar: ~
     contents:
       - quickstart
+      - '`loo-laplace`'
       - '`statistical-specification`'
       - '`covariate-selection-horseshoe`'
       - '`custom-model`'

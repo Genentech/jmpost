@@ -210,19 +210,29 @@ patient_prior_module <- function(object) {
 #' Generate a one-patient Stan program
 #'
 #' Reduces a composed joint model to the conditional target for one patient.
-#' The declared patient effects remain parameters, while all other sampled
-#' parameters become data supplied at a posterior draw. The composed likelihood,
-#' transformed parameters and link functions are retained.
+#' The declared patient effects remain parameters. By default all other sampled
+#' parameters become data; `draw_arguments = TRUE` instead retains them as
+#' unconstrained parameters following the patient effects. The composed
+#' likelihood, transformed parameters and link functions are retained.
 #'
 #' @param object A [`JointModel`] with `patient_effects` enabled.
+#' @param draw_arguments If `TRUE`, retain non-patient parameters as unconstrained
+#'   parameters after the patient effects, allowing a compiled adapter to supply
+#'   posterior draws without rebinding patient data.
 #'
 #' @returns A list containing the reduced [`StanModule`], the names of fixed
 #'   parameters, and the selected patient effects.
 #' @keywords internal
-patient_stan_program <- function(object) {
+patient_stan_program <- function(object, draw_arguments = FALSE) {
     assert_that(
         length(object@patient_effects) > 0,
         msg = "Patient Stan program generation requires `patient_effects`"
+    )
+    assert_that(
+        is.logical(draw_arguments) &&
+            length(draw_arguments) == 1L &&
+            !is.na(draw_arguments),
+        msg = "`draw_arguments` must be a single non-missing logical value"
     )
 
     fitted <- add_missing_stan_blocks(as.list(as.StanModule(object)))
@@ -288,8 +298,13 @@ patient_stan_program <- function(object) {
         )
     )
     fixed_declarations <- paste0("    ", fixed_declarations)
-    fitted$data <- c(fitted$data, fixed_declarations)
-    fitted$parameters <- selected_declarations
+    if (draw_arguments) {
+        fixed_arguments <- sub("<[^>]+>", "", fixed_declarations)
+        fitted$parameters <- c(selected_declarations, fixed_arguments)
+    } else {
+        fitted$data <- c(fitted$data, fixed_declarations)
+        fitted$parameters <- selected_declarations
+    }
     fitted$model <- c(
         patient_prior_module(object)@model,
         if (is.null(object@longitudinal) && is.null(object@survival)) {

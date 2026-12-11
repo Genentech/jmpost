@@ -1,0 +1,181 @@
+---
+title: "Patient-level LOOIC with a Laplace approximation"
+package: jmpost
+format:
+  html:
+    toc: true
+    html-math-method: mathml
+vignette: >
+  %\VignetteIndexEntry{Patient-level LOOIC with a Laplace approximation}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+# Motivation
+
+Leave-one-out cross-validation (LOO) estimates how well a fitted model predicts
+data that were not used to fit it. In `jmpost`, the natural held-out unit is a
+patient: their longitudinal measurements and survival outcome are removed
+together.
+
+A joint model has patient-specific effects as well as population parameters.
+When predicting a new patient, their effects are not known from the training
+data. The predictive contribution therefore integrates over the population
+distribution of those effects. Computing an ordinary conditional
+log-likelihood at the fitted patient's estimated effect does not perform this
+marginalisation.
+
+This vignette explains the patient-level marginal likelihood and its Laplace
+approximation. It also describes the algorithm in
+`inst/cpp/patient_laplace.cpp`. The compiled adapter is currently an internal
+implementation; a public LOO method on `JointModelSamples` is not yet
+available.
+
+# Patient-level marginal likelihood
+
+Let $y_i$ denote patient $i$'s longitudinal observations, and let $t_i$
+and $\delta_i$ denote their event or censoring time and event indicator.
+Write $\theta$ for the shared population parameters and $b_i$ for the
+patient-specific effects. The joint contribution conditional on $b_i$ is
+
+$$
+L_i(b_i; \theta)
+=
+p(y_i, t_i, \delta_i \mid b_i, \theta).
+$$
+
+The patient-level likelihood contribution marginalises over the prior
+distribution of the effects:
+
+$$
+m_i(\theta)
+=
+\int
+L_i(b_i; \theta)\,
+p(b_i \mid \theta)\,
+db_i.
+$$
+
+For each retained population draw $\theta^{(s)}$, the calculation produces
+$\log m_i(\theta^{(s)})$. These values form a draws-by-patients matrix.
+LOO's importance-sampling calculation uses the marginal contributions, not
+the likelihood conditional on the effects sampled for each included patient.
+Conceptually, the leave-one-patient-out importance ratios are proportional to
+$1/m_i(\theta^{(s)})$. Pareto-smoothed importance sampling (PSIS) stabilises
+these ratios, and the resulting pointwise expected log predictive densities
+give
+
+$$
+\operatorname{LOOIC}
+=
+-2 \sum_i \operatorname{elpd}_{i,\mathrm{loo}}.
+$$
+
+The patient effects are integrated separately for each population draw. Shared
+arm, study, and other population-level parameters remain fixed at that draw.
+The conditional prior and likelihood must factor by patient given those shared
+parameters; arbitrary Stan programs are not guaranteed to have this property.
+
+# Laplace approximation
+
+For a fixed $\theta^{(s)}$, write $b_i = T_i(u_i)$, where $u_i$ is an
+unconstrained vector of dimension $d$. Define the log target on that scale
+as
+
+$$
+q_i(u_i; \theta^{(s)})
+=
+\log L_i(b_i(u_i); \theta^{(s)})
++ \log p(b_i(u_i) \mid \theta^{(s)})
++ \log \left| \det J_{T_i}(u_i) \right|.
+$$
+
+This expression applies when the prior is defined on the constrained $b_i$
+scale; the last term is then the change-of-variables Jacobian. A non-centred
+model instead defines the prior directly on $u_i$, giving
+$\log L_i(T_i(u_i); \theta^{(s)}) + \log p(u_i \mid \theta^{(s)})$.
+Do not add a separate lognormal or logit Jacobian in that case. Stan applies
+the transform Jacobian for constrained parameters declared in its
+`parameters` block.
+
+Let $\hat u_i$ be a mode of $q_i$, and let
+
+$$
+H_i
+=
+-\left.
+\frac{\partial^2 q_i(u_i; \theta^{(s)})}
+     {\partial u_i\,\partial u_i^\mathsf{T}}
+\right|_{u_i = \hat u_i}.
+$$
+
+If the mode is isolated and $H_i$ is positive definite, a second-order Taylor
+expansion gives
+
+$$
+\log m_i(\theta^{(s)})
+\approx
+q_i(\hat u_i; \theta^{(s)})
++ \frac{d}{2}\log(2\pi)
+- \frac{1}{2}\log|H_i|.
+$$
+
+This replaces a potentially high-dimensional integral with an optimisation
+and a curvature calculation for each patient and population draw.
+
+## Algorithm in the compiled C++ adapter
+
+`inst/cpp/patient_laplace.cpp` evaluates the generated one-patient Stan model.
+The reduced model declares the patient effects first and the fixed population
+draw coordinates afterwards. For one patient, the adapter reads their data
+once and constructs one Stan model object; it then reuses that object for all
+draw columns.
+
+For each population draw, the adapter performs the following steps:
+
+1. Copy the fixed population coordinates into the trailing part of the Stan
+   parameter vector. The leading $d$ coordinates are the unconstrained
+   patient effects that will be optimised.
+2. Evaluate the full Stan log density with its normalising constants and
+   declared transform Jacobians. `log_prob<false, true>` requests the full
+   density (`propto = false`) and includes the parameter transform Jacobian.
+   The adapter minimises its negative, so the minimum is
+   $-q_i(\hat u_i; \theta^{(s)})$.
+3. Run BFGS from two initial values: the sampled patient-effect draw and the
+   zero vector. Non-finite or Stan domain-error trial points return an
+   infinite objective so the optimiser can backtrack. If neither optimisation
+   converges, the error includes the patient and draw identifiers. Each start
+   is allowed up to 300 iterations.
+4. Check stationarity using the maximum absolute gradient component. Stan Math
+   provides the autodiff gradient. By default it also computes the Hessian with
+   forward-over-reverse autodiff; an optional path differences autodiff
+   gradients centrally.
+5. Symmetrise the Hessian and require a successful Cholesky factorisation.
+   Failure indicates that the local curvature is not positive definite and
+   also reports the patient and draw.
+6. Use the Cholesky factor to calculate the Laplace log integral. Since
+   $\log |H_i| = 2\sum_j \log L_{jj}$, the implementation evaluates
+   $-\tfrac12\log |H_i|$ as minus the sum of the log diagonal entries.
+
+The R wrapper labels the returned columns as the marginal log-likelihood
+approximation, the conditional target evaluated at the sampled effects, and
+the maximum absolute mode-gradient component. The sampled target is the
+likelihood plus the patient prior on Stan's unconstrained scale, including any
+declared parameter Jacobian. It supports checks against the fitted Stan
+likelihood and the separately calculated patient prior.
+
+# Diagnostics and limitations
+
+A successful optimisation and positive-definite Hessian are necessary for the
+local approximation, but do not establish its accuracy. A posterior effect
+distribution can be skewed, heavy-tailed, multimodal, or concentrated near a
+constraint boundary. In those cases, a quadratic expansion around one mode may
+poorly approximate the integral.
+
+Useful validation includes comparing the generated patient likelihood and
+prior at sampled effects with the fitted model, checking the Jacobian
+separately, and comparing selected integrals against numerical quadrature or
+leave-one-patient-out refits. PSIS diagnostics are still required after
+marginalisation: accurate integration does not guarantee stable importance
+weights. Patients with high Pareto-$k$ may still need more accurate sampling,
+moment matching, or direct refitting.

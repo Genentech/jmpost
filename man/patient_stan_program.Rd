@@ -4,10 +4,14 @@
 \alias{patient_stan_program}
 \title{Generate a one-patient Stan program}
 \usage{
-patient_stan_program(object)
+patient_stan_program(object, draw_arguments = FALSE)
 }
 \arguments{
 \item{object}{A \code{\link{JointModel}} with \code{patient_effects} enabled.}
+
+\item{draw_arguments}{If \code{TRUE}, retain non-patient parameters as unconstrained
+parameters after the patient effects, allowing a compiled adapter to supply
+posterior draws without rebinding patient data.}
 }
 \value{
 A list containing the reduced \code{\link{StanModule}}, the names of fixed
@@ -15,8 +19,9 @@ parameters, and the selected patient effects.
 }
 \description{
 Reduces a composed joint model to the conditional target for one patient.
-The declared patient effects remain parameters, while all other sampled
-parameters become data supplied at a posterior draw. The composed likelihood,
-transformed parameters and link functions are retained.
+The declared patient effects remain parameters. By default all other sampled
+parameters become data; \code{draw_arguments = TRUE} instead retains them as
+unconstrained parameters following the patient effects. The composed
+likelihood, transformed parameters and link functions are retained.
 }
 \keyword{internal}
