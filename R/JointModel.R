@@ -207,6 +207,295 @@ patient_prior_module <- function(object) {
     StanModule(as_stan_file(model = model_code))
 }
 
+#' Generate a one-patient Stan program
+#'
+#' Reduces a composed joint model to the conditional target for one patient.
+#' The declared patient effects remain parameters, while all other sampled
+#' parameters become data supplied at a posterior draw. The composed likelihood,
+#' transformed parameters and link functions are retained.
+#'
+#' @param object A [`JointModel`] with `patient_effects` enabled.
+#'
+#' @returns A list containing the reduced [`StanModule`], the names of fixed
+#'   parameters, and the selected patient effects.
+#' @keywords internal
+patient_stan_program <- function(object) {
+    assert_that(
+        length(object@patient_effects) > 0,
+        msg = "Patient Stan program generation requires `patient_effects`"
+    )
+
+    fitted <- add_missing_stan_blocks(as.list(as.StanModule(object)))
+    declared_parameters <- trimws(
+        unlist(strsplit(fitted$parameters, "\n", fixed = TRUE))
+    )
+    declared_parameters <- declared_parameters[
+        nzchar(declared_parameters) &
+            !startsWith(declared_parameters, "//")
+    ]
+    declaration_pattern <- "^.*\\b(\\w+)\\s*;\\s*(?://.*)?$"
+    valid_declarations <- grepl(
+        declaration_pattern,
+        declared_parameters,
+        perl = TRUE
+    )
+    assert_that(
+        all(valid_declarations),
+        msg = paste(
+            "Cannot generate a patient Stan program from a parameter",
+            "declaration that spans lines or has an unsupported form"
+        )
+    )
+    declared_names <- sub(
+        declaration_pattern,
+        "\\1",
+        declared_parameters,
+        perl = TRUE
+    )
+    parameter_names <- vapply(
+        object@parameters@parameters,
+        \(parameter) parameter@name,
+        character(1)
+    )
+    sampled_names <- parameter_names[!vapply(
+        object@parameters@parameters,
+        \(parameter) parameter@prior@.is_const,
+        logical(1)
+    )]
+    assert_that(
+        !anyDuplicated(declared_names) &&
+            all(sampled_names %in% declared_names) &&
+            all(object@patient_effects %in% declared_names),
+        msg = paste(
+            "Cannot generate a patient Stan program because the composed",
+            "parameter declarations do not include the sampled parameters"
+        )
+    )
+    selected <- match(object@patient_effects, declared_names)
+    fixed <- setdiff(seq_along(declared_parameters), selected)
+    selected_declarations <- declared_parameters[selected]
+    fixed_declarations <- sub("//.*$", "", declared_parameters[fixed])
+    fixed_declarations <- gsub(
+        "<multiplier=[^>]+>",
+        "",
+        fixed_declarations
+    )
+    assert_that(
+        !any(grepl("multiplier\\s*=", fixed_declarations)),
+        msg = paste(
+            "Cannot move an unsupported multiplier declaration",
+            "into patient data"
+        )
+    )
+    fixed_declarations <- paste0("    ", fixed_declarations)
+    fitted$data <- c(fitted$data, fixed_declarations)
+    fitted$parameters <- selected_declarations
+    fitted$model <- c(
+        patient_prior_module(object)@model,
+        if (is.null(object@longitudinal) && is.null(object@survival)) {
+            "target += 0;"
+        } else if (is.null(object@longitudinal) || !is.null(object@survival)) {
+            "target += log_lik[1];"
+        } else {
+            "target += sum(log_lik);"
+        }
+    )
+    fitted$generated_quantities <- ""
+    if (!is.null(object@survival)) {
+        fitted$data <- sub(
+            "int<lower=1> n_subject_event;",
+            "int<lower=0> n_subject_event;",
+            fitted$data,
+            fixed = TRUE
+        )
+    }
+
+    list(
+        stan = StanModule(as_stan_file(
+            functions = fitted$functions,
+            data = fitted$data,
+            transformed_data = fitted$transformed_data,
+            parameters = fitted$parameters,
+            transformed_parameters = fitted$transformed_parameters,
+            model = fitted$model
+        )),
+        fixed_parameters = declared_names[fixed],
+        patient_effects = object@patient_effects
+    )
+}
+
+#' Slice Stan data to one patient
+#'
+#' Selects the survival and longitudinal observations for one subject,
+#' remapping their indices to the one-patient model. Model extensions can
+#' declare additional subject- or observation-indexed data with
+#' [`patient_data_slices()`].
+#'
+#' @param object A [`JointModel`] describing the fitted model.
+#' @param data A named Stan data list for the full fitted model.
+#' @param subject_index A one-based index identifying the patient in `data`.
+#'
+#' @returns A named Stan data list for the selected patient. Original arm and
+#'   study indices and their level counts are retained.
+#' @keywords internal
+patient_stan_data <- function(object, data, subject_index) {
+    assert_that(
+        is.list(data) &&
+            length(data$n_subjects) == 1L &&
+            length(subject_index) == 1L &&
+            is.numeric(subject_index) &&
+            is.finite(subject_index) &&
+            subject_index == as.integer(subject_index) &&
+            subject_index %in% seq_len(data$n_subjects),
+        msg = "`subject_index` must identify a subject in the Stan data"
+    )
+    n_subjects <- data$n_subjects
+    observation_rows <- integer()
+    if ("subject_tumour_index" %in% names(data)) {
+        observation_rows <- which(data$subject_tumour_index == subject_index)
+    }
+    assert_that(
+        is.null(object@longitudinal) || length(observation_rows) > 0,
+        msg = "The selected subject has no longitudinal observations"
+    )
+    patient <- data
+    patient$n_subjects <- 1L
+    for (field in c(
+        "subject_study_index",
+        "subject_arm_index",
+        "event_times"
+    )) {
+        if (field %in% names(patient)) {
+            patient[[field]] <- data[[field]][subject_index]
+        }
+    }
+    if ("os_cov_design" %in% names(patient)) {
+        patient$os_cov_design <- data$os_cov_design[
+            subject_index,
+            ,
+            drop = FALSE
+        ]
+    }
+    if ("subject_event_index" %in% names(patient)) {
+        has_event <- subject_index %in% data$subject_event_index
+        patient$subject_event_index <- if (has_event) 1L else integer()
+        patient$n_subject_event <- as.integer(has_event)
+    }
+    if (length(observation_rows) > 0) {
+        observed_rows <- data$subject_tumour_index_obs
+        censored_rows <- data$subject_tumour_index_cens
+        observed <- which(observed_rows %in% observation_rows)
+        censored <- which(censored_rows %in% observation_rows)
+        patient$n_tumour_all <- length(observation_rows)
+        patient$n_tumour_obs <- length(observed)
+        patient$n_tumour_cens <- length(censored)
+        patient$tumour_value <- data$tumour_value[observation_rows]
+        patient$tumour_time <- data$tumour_time[observation_rows]
+        patient$subject_tumour_index <- rep(1L, length(observation_rows))
+        patient$subject_tumour_index_obs <- match(
+            observed_rows[observed],
+            observation_rows
+        )
+        patient$subject_tumour_index_cens <- match(
+            censored_rows[censored],
+            observation_rows
+        )
+        for (group in c("all", "obs", "cens")) {
+            count <- patient[[paste0("n_tumour_", group)]]
+            suffix <- paste0("_mat_inds_", group, "_y")
+            patient[[paste0("n", suffix)]] <- c(count, count, 2L)
+            patient[[paste0("w", suffix)]] <- rep(1, count)
+            patient[[paste0("v", suffix)]] <- seq_len(count)
+            patient[[paste0("u", suffix)]] <- c(1L, count + 1L)
+        }
+    }
+
+    components <- Filter(
+        Negate(is.null),
+        c(
+            list(object@longitudinal, object@survival),
+            object@link@components
+        )
+    )
+    slice_declarations <- unlist(lapply(
+        components,
+        patient_data_slices,
+        data = data
+    ), use.names = TRUE)
+    assert_that(
+        length(slice_declarations) == 0L ||
+            (
+                is.character(slice_declarations) &&
+                    !is.null(names(slice_declarations)) &&
+                    all(nzchar(names(slice_declarations))) &&
+                    all(slice_declarations %in% c("subject", "observation"))
+            ),
+        msg = paste(
+            "`patient_data_slices()` must return a named character vector",
+            "with values `\"subject\"` or `\"observation\"`"
+        )
+    )
+    assert_that(
+        !anyDuplicated(names(slice_declarations)),
+        msg = "`patient_data_slices()` returned duplicate data field names"
+    )
+    for (field in names(slice_declarations)) {
+        assert_that(
+            field %in% names(data),
+            msg = sprintf(
+                "`patient_data_slices()` refers to missing Stan data '%s'",
+                field
+            )
+        )
+        index <- if (slice_declarations[[field]] == "subject") {
+            subject_index
+        } else {
+            assert_that(
+                "subject_tumour_index" %in% names(data),
+                msg = sprintf(
+                    paste(
+                        "Stan data '%s' is observation-indexed but no",
+                        "longitudinal data exist"
+                    ),
+                    field
+                )
+            )
+            observation_rows
+        }
+        value <- data[[field]]
+        if (is.matrix(value)) {
+            assert_that(
+                nrow(value) == if (slice_declarations[[field]] == "subject") {
+                    n_subjects
+                } else {
+                    length(data$subject_tumour_index)
+                },
+                msg = sprintf(
+                    "Stan data '%s' has an unexpected number of rows",
+                    field
+                )
+            )
+            patient[[field]] <- value[index, , drop = FALSE]
+        } else {
+            expected_length <- if (slice_declarations[[field]] == "subject") {
+                n_subjects
+            } else {
+                length(data$subject_tumour_index)
+            }
+            assert_that(
+                is.atomic(value) && length(value) == expected_length,
+                msg = sprintf(
+                    "Stan data '%s' must be a vector or matrix indexed by %s",
+                    field,
+                    slice_declarations[[field]]
+                )
+            )
+            patient[[field]] <- value[index]
+        }
+    }
+    patient
+}
+
 
 #' @export
 #'

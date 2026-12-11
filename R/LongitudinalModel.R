@@ -85,6 +85,40 @@ longitudinal_model_stan_data.default <- function(model, subject) {
     list()
 }
 
+#' Declare additional patient-indexed Stan data
+#'
+#' @param object A model component.
+#' @param data The named Stan data list for the full fitted model.
+#' @param ... Additional arguments for methods.
+#'
+#' @description
+#' Model extensions can define `patient_data_slices.<class>()` to declare
+#' additional Stan data that must be restricted when generating a one-patient
+#' model. Return a named character vector whose names are data fields and whose
+#' values are either `"subject"` or `"observation"`. Subject fields are sliced
+#' on their first dimension by the subject index; observation fields are sliced
+#' by that patient's longitudinal observation rows. The default longitudinal
+#' method recognises `lm_*_design` fields as subject-indexed.
+#'
+#' @returns A named character vector of data field names and slice dimensions.
+#' @export
+patient_data_slices <- function(object, data, ...) {
+    UseMethod("patient_data_slices")
+}
+
+#' @rdname patient_data_slices
+#' @export
+patient_data_slices.default <- function(object, data, ...) {
+    character()
+}
+
+#' @rdname patient_data_slices
+#' @export
+patient_data_slices.LongitudinalModel <- function(object, data, ...) {
+    fields <- grep("^lm_.*_design$", names(data), value = TRUE)
+    stats::setNames(rep("subject", length(fields)), fields)
+}
+
 #' Extract covariate names for longitudinal model parameters
 #'
 #' Uses the subject-level design matrices prepared for fitting the model.

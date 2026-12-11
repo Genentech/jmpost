@@ -67,8 +67,12 @@ well as the model-specific test.
   is available.
 - Preserve the package's British English spelling (`Language: en-GB`). Add
   intentional specialist terms to `inst/WORDLIST` if spelling CI requires it.
-- Public APIs and S3 methods are documented with roxygen comments in `R/`.
-  This project also uses `roxytypes` typed tags such as `@typed`.
+- Document every new or modified function in `R/` with roxygen comments,
+  including unexported helpers and S3 methods. This project also uses
+  `roxytypes` typed tags such as `@typed`.
+- Before finishing, audit added and modified function definitions for
+  documentation, run `devtools::document()`, and verify generated `man/` files
+  and `NAMESPACE` changes.
 - Regenerate documentation after changing exports, signatures, classes, or
   roxygen text; never patch `NAMESPACE` or `man/*.Rd` directly.
 - `DESCRIPTION` has an explicit `Collate` order. New R files may need to be
