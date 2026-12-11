@@ -18,7 +18,7 @@ and 4,000 × 100 in 4 min 37 s after compilation. The [custom covariate prototyp
 also exercises positive centred effects, covariate-dependent priors and a
 user-defined DSLD link with the shared adapter.
 
-1. **Define the patient contribution.** For each population draw, integrate
+1. **Define the patient contribution — complete.** For each population draw, integrate
    the patient's joint longitudinal and survival likelihood times the
    normalised conditional density of their effects. Add an opt-in
    `patient_effects` argument to the model constructor. For Wang,
@@ -41,6 +41,23 @@ user-defined DSLD link with the shared adapter.
    Shared arm or study effects stay fixed at the draw. Report an unsupported
    model if its contributions cannot be factored by patient conditional on
    the shared parameters.
+
+   **Implemented contract:** `LongitudinalModel` retains the author-supplied
+   `StanModule` before the shared longitudinal likelihood is composed.
+   `JointModel(patient_effects = ...)` validates unique subject-indexed
+   parameter names and accepts an optional `patient_prior` module. By default,
+   the source module's `model` block is the conditional prior; selected
+   `Parameter` prior statements are included as well. An explicit
+   `patient_prior` is merged into the fitted model once and retained separately
+   for the patient-prior resolver. The API documentation specifies normalized
+   densities and the exactly-once Jacobian contract.
+
+   This completes the contribution definition and capture, not the numerical
+   integration. Patient-by-patient factorization is an author contract; the
+   package does not generally infer it from arbitrary Stan code. Generating
+   the one-patient program, applying the Jacobian in its evaluator, and
+   reporting runtime unsupported cases remain for the later implementation
+   steps.
 2. **Generate the one-patient Stan program from the composed model.** Reuse
    the fitted likelihood blocks, resolved links and their coefficients.
    Custom links that contribute through the existing link interface need no
