@@ -314,6 +314,63 @@ requires compilation. For an explicitly flat prior, accept `prior_flat()`;
 use `prior_init_only()` for parameters whose density is already specified by
 a hierarchical relationship in the model.
 
+## Declaring Patient-Level Effects
+
+For patient-level cross-validation, declare each subject-indexed parameter
+that should be integrated out in the `patient_effects` argument to
+`JointModel()`. Each name must identify a parameter declared in
+`ParameterList()` with `size = "n_subjects"`. Multiple effects are declared as
+a joint integration set, and their declarations provide the dimensions and
+constraints.
+
+By default, the entire `model` block of the source `LongitudinalModel()` Stan
+module is treated as the conditional prior for those effects. Use this only
+when that block contains the patient-prior contributions (and no other
+contributions). For example, the Wang model can opt in as follows:
+
+```r
+model <- JointModel(
+    longitudinal = longmodel,
+    survival = SurvivalExponential(),
+    link = link,
+    patient_effects = c(
+        "baseline_idv",
+        "shrinkage_idv",
+        "growth_idv"
+    )
+)
+```
+
+If the source module's `model` block mixes the conditional prior with other
+terms, move the patient-prior statements into a separate `StanModule` and pass
+it as `patient_prior`. The source module should retain its non-prior terms, but
+must no longer contain the moved prior statements, so the prior is not counted
+twice:
+
+```r
+patient_prior <- StanModule("
+model {
+    patient_effect ~ normal(patient_location, patient_scale);
+}
+")
+
+model <- JointModel(
+    longitudinal = longmodel,
+    survival = SurvivalExponential(),
+    link = link,
+    patient_effects = "patient_effect",
+    patient_prior = patient_prior
+)
+```
+
+Keep the conditional prior normalised, including any population-draw-dependent
+normalising terms. Define constraints on the `Parameter()` declarations and
+do not add a separate transform Jacobian to `patient_prior`; an evaluator
+working on Stan's unconstrained scale must include the declared transform
+Jacobian exactly once. These arguments define the patient-contribution
+contract; they do not themselves run patient-level LOO or calculate its
+marginal likelihood.
+
 
 ## Custom Generated Quantities
 

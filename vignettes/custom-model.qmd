@@ -289,6 +289,13 @@ x <- readLines("./custom-model.stan")
 cat(c("\```stan", x, "\```"), sep = "\n")
 ```
 
+The three individual-level parameters are subject-indexed (`size =
+"n_subjects"`), and their conditional lognormal distributions are the entire
+source module's `model` block. Name them in `patient_effects` to declare that
+they should be integrated jointly with each patient's longitudinal and survival
+likelihood for patient-level cross-validation. This currently records the
+patient-effect contract; it does not change sampling or compute LOO.
+
 ## Defining the Link Function
 
 As stated in the introduction, the link function for this model is going to be the derivative
@@ -342,7 +349,12 @@ With our longitudinal model defined we can now specify and sample from the full 
 model <- JointModel(
     longitudinal = longmodel,
     survival = SurvivalExponential(lambda = prior_gamma(1, 1)),
-    link = link
+    link = link,
+    patient_effects = c(
+        "baseline_idv",
+        "shrinkage_idv",
+        "growth_idv"
+    )
 )
 
 joint_data <- DataJoint(

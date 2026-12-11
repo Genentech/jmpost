@@ -403,7 +403,11 @@ cat(c("\```stan", x, "\```"), sep = "\n")
 ## Sampling the Joint Model
 
 The subject data contains `arm`, which is used by both longitudinal formulas.
-The survival formula has no additional covariates in this simple example.
+The survival formula has no additional covariates in this simple example. The
+three subject-indexed effects are declared for joint integration in
+patient-level cross-validation; their conditional priors are exactly the
+source module's `model` block. This opt-in records the patient-effect
+contract but does not change sampling or compute LOO.
 
 ```{r}
 #| output: false
@@ -411,7 +415,12 @@ The survival formula has no additional covariates in this simple example.
 model <- JointModel(
     longitudinal = longmodel,
     survival = SurvivalExponential(lambda = prior_gamma(1, 1)),
-    link = link
+    link = link,
+    patient_effects = c(
+        "baseline_idv",
+        "shrinkage_idv",
+        "growth_idv"
+    )
 )
 
 joint_data <- DataJoint(
