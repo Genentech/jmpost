@@ -787,4 +787,12 @@ path took 28.90 s in the same session. Both returned elpd −2241.9 and LOOIC
 difference in Laplace log integrals between Hessian methods was 7.74 × 10⁻⁶.
 At the sampled effects the maximum absolute difference from the fitted
 log likelihood plus the normalised prior was 1.36 × 10⁻¹³. These are single
-serial timings. Only the handwritten kernel was benchmarked at all 4,000 draws.
+serial timings.
+
+Using all 1,000 retained draws per chain (`per_chain = 1000L`), the generated
+Stan path with the autodiff Hessian took 276.77 s after 47.40 s of compilation
+in a fresh session. The 4,000 × 100 matrix gave elpd −2241.7 (SE 89.8) and
+LOOIC 4483.4 (SE 179.7). All 100 patients had Pareto-$k$ below 0.7.
+Patient 30 had the maximum, 0.677, and patient 56 had 0.496. The largest
+conditional log-density discrepancy across all 400,000 cells was
+$1.85 \times 10^{-13}$.
