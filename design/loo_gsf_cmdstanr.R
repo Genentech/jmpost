@@ -81,7 +81,28 @@ gsf_patient_population <- function(fixed, d, draw) {
     })
 }
 
-gsf_compiled_cell <- function(fit, z_original, log_q_r, grids, orders) {
+gsf_init_batch_methods <- function(fit) {
+    # Extend the same translation unit that CmdStanR uses for model methods.
+    # These implementation details are specific to the design prototype.
+    methods <- fit$runset$model_methods_env()
+    stopifnot(is.environment(methods), length(methods$hpp_code_) > 0)
+    code <- c(
+        methods$hpp_code_,
+        readLines(system.file("include", "model_methods.cpp",
+                              package = "cmdstanr", mustWork = TRUE)),
+        readLines("design/loo_gsf_batch.cpp")
+    )
+    cmdstanr:::rcpp_source_stan(paste(code, collapse = "\n"), methods)
+    fit$init_model_methods()
+
+    # CmdStanR refreshes this pointer in place when patient data change.
+    active <- fit$.__enclos_env__$private$model_methods_env_
+    stopifnot(is.environment(active), is.function(active$gsf_log_prob_rows))
+    function(nodes) active$gsf_log_prob_rows(active$model_ptr_, nodes)
+}
+
+gsf_compiled_cell <- function(fit, z_original, log_q_r, grids, orders,
+                              batch_log_q = NULL) {
     log_prob <- fit$log_prob
     grad_log_prob <- fit$grad_log_prob
     log_q <- function(z) log_prob(z, jacobian = FALSE)
@@ -100,7 +121,13 @@ gsf_compiled_cell <- function(fit, z_original, log_q_r, grids, orders) {
     laplace_seconds <- proc.time()[[3]] - started
 
     probes <- rbind(z_original, rep(0, 4), mode, mode + c(0.3, -0.2, 0.1, 0.4))
-    density_error <- max(abs(apply(probes, 1, log_q) - log_q_r(probes)))
+    scalar_density <- apply(probes, 1, log_q)
+    density_error <- max(abs(scalar_density - log_q_r(probes)))
+    batch_error <- if (is.null(batch_log_q)) {
+        NA_real_
+    } else {
+        max(abs(batch_log_q(probes) - scalar_density))
+    }
     gradient_error <- max(apply(probes, 1, function(z) {
         max(abs(grad_q(z) - numDeriv::grad(log_q_r, z)))
     }))
@@ -110,13 +137,18 @@ gsf_compiled_cell <- function(fit, z_original, log_q_r, grids, orders) {
     transform <- backsolve(chol_h, diag(4))
     integrals <- vapply(grids, function(grid) {
         z <- sweep(grid$nodes %*% t(transform), 2, mode, "+")
-        log_q_nodes <- vapply(seq_len(nrow(z)), function(j) log_q(z[j, ]), 0)
+        log_q_nodes <- if (is.null(batch_log_q)) {
+            vapply(seq_len(nrow(z)), function(j) log_q(z[j, ]), 0)
+        } else {
+            batch_log_q(z)
+        }
         -sum(log(diag(chol_h))) +
             gsf_log_sum_exp(grid$log_weights + log_q_nodes - grid$log_normal)
     }, 0)
     data.frame(
         order = orders, log_integral = integrals, laplace = laplace,
-        density_error = density_error, gradient_error = gradient_error,
+        density_error = density_error, batch_error = batch_error,
+        gradient_error = gradient_error,
         stationarity = stationarity, laplace_seconds = laplace_seconds,
         quadrature_seconds = proc.time()[[3]] - started
     )

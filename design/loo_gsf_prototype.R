@@ -146,6 +146,8 @@ if (gsf_compare_compiled) {
     gsf_patient_model <- compileStanModel(StanModule(gsf_program$code))
     gsf_compile_seconds <- proc.time()[[3]] - gsf_compile_started
     gsf_patient_fit <- NULL
+    gsf_batch_log_q <- NULL
+    gsf_batch_quadrature <- isTRUE(get0("gsf_batch_quadrature", ifnotfound = TRUE))
     gsf_setup_seconds <- 0
     # The compiled path checks the same deterministic patient/draw subset.
     gsf_subject_ids <- gsf_check_patient_ids
@@ -308,7 +310,11 @@ for (i in gsf_subject_ids) {
                         data = patient_data, fixed_param = TRUE, chains = 1,
                         iter_sampling = 1, init = 0, refresh = 0
                     )
-                    gsf_patient_fit$init_model_methods()
+                    if (gsf_batch_quadrature) {
+                        gsf_batch_log_q <- gsf_init_batch_methods(gsf_patient_fit)
+                    } else {
+                        gsf_patient_fit$init_model_methods()
+                    }
                     gsf_compile_seconds <- gsf_compile_seconds +
                         proc.time()[[3]] - setup_started
                 } else {
@@ -324,7 +330,7 @@ for (i in gsf_subject_ids) {
                 stopifnot(conditional_error < 1e-7)
                 compiled <- gsf_compiled_cell(
                     gsf_patient_fit, unname(z_original), gsf_log_q,
-                    gsf_quadrature_grids, gsf_quadrature_orders
+                    gsf_quadrature_grids, gsf_quadrature_orders, gsf_batch_log_q
                 )
                 compiled$conditional_error <- conditional_error
                 compiled$patient <- i
@@ -425,4 +431,9 @@ if (gsf_compare_compiled) {
         gsf_compiled_summary[["quadrature_13_error"]] < 1e-5,
         gsf_compiled_summary[["quadrature_17_error"]] < 1e-5
     )
+}
+if (gsf_compare_compiled && gsf_batch_quadrature) {
+    gsf_batch_error <- max(gsf_compiled_checks$batch_error)
+    cat("Max batched vs scalar log density difference:", gsf_batch_error, "\n")
+    stopifnot(gsf_batch_error < 1e-7)
 }

@@ -557,15 +557,17 @@ population data. One fixed-parameter run bootstraps the fitted-model object.
 The compiled methods are reused across all patient/draw pairs.
 
 R runs two-start BFGS with Stan autodiff gradients and uses `optimHess()` to
-finite-difference those gradients. R calls the density-only method for
-adaptive Gauss–Hermite quadrature. The comparison checks against the
+finite-difference those gradients. The compiled benchmark defaults to
+batched adaptive Gauss–Hermite quadrature. Set
+`gsf_batch_quadrature <- FALSE` before sourcing the script to reproduce the
+original scalar CmdStanR run. The comparison checks against the
 full-model `log_lik` at the sampled latent effects, the R density and
 numerical gradients at four points per cell, the R Laplace approximation,
 and 1-, 13- and 17-node-per-dimension quadrature. The one-node calculation
 must reproduce Laplace. The benchmark computes marginal integrals on the
 existing deterministic validation subset.
 
-#### Results
+#### Scalar CmdStanR results
 
 The benchmark used CmdStanR 0.99.0 and CmdStan 2.39.0 on arm64 macOS. It
 compared 64 integrals from eight patients and eight population draws from the
@@ -599,6 +601,44 @@ and the separate density and gradient validation probes.
 
 Compiled derivatives cut the measured mode and curvature time by about
 23-fold before setup. Scalar CmdStanR density calls at the quadrature nodes
-took about 15 times as long as the vectorised R reference. The measured
-quadrature workload makes batching node evaluations inside compiled code the
-next performance question.
+took about 15 times as long as the vectorised R reference.
+
+#### Batched Rcpp quadrature
+
+[loo_gsf_batch.cpp](loo_gsf_batch.cpp) adds a matrix-in, vector-out density
+method to the same Rcpp translation unit as CmdStanR's model methods. It
+evaluates one quadrature rule per call using the active, data-bound Stan
+model. R still computes the adaptive node locations and aggregates the
+weighted log densities. The generated Stan model supplies the likelihood
+for both the scalar and batched paths.
+
+CmdStanR's scalar `log_prob()` uses Stan's proportional-density helper,
+which wraps the parameters in autodiff variables. At quadrature nodes we
+only need the value. The Rcpp loop calls the model's full double-precision
+density directly, with no parameter Jacobian. This both removes per-node
+R calls and avoids building an autodiff graph at each node. The normalised
+reduced target makes the two methods directly comparable.
+
+The prototype attaches the batch method using CmdStanR's internal
+compilation and model-pointer interfaces. It was tested with CmdStanR
+0.99.0 and CmdStan 2.39.0. The batch closure reads the current pointer
+after each data rebind, so it uses the same patient and population draw
+as the scalar density and gradient methods.
+
+The batched run passed the same 64-cell check. Across all 192 integrals,
+the maximum difference from the scalar Stan result was 1.1 × 10⁻¹⁴ log
+units. The maximum difference from the R 17-node result was 1.3 × 10⁻⁹
+log units. Batched and scalar densities at the four probes per cell
+agreed within 5.7 × 10⁻¹⁴.
+
+| Timed work across 64 cells | R reference in batched run | Batched Stan |
+|:--|--:|--:|
+| Two-start BFGS and Hessian | 1.298 s | 0.048 s |
+| Quadrature at 1, 13 and 17 nodes per dimension | 4.726 s | 23.115 s |
+
+One-time setup took 16.2 s, including Rcpp compilation with a warm Stan
+executable cache. Subsequent data rebinds took 0.172 s in total.
+Batching and using the double-precision density together reduced the
+quadrature time from 65.7 s to 23.1 s, a 2.8-fold speedup over scalar
+CmdStanR on this workload. The vectorised R reference remained about
+4.9 times faster than batched Stan for quadrature alone.
